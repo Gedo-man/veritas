@@ -105,6 +105,19 @@ class WindowsInstall(unittest.TestCase):
         payload = json.loads(Path(self.registry.store[CHROME_KEY]).read_text())
         self.assertEqual(payload['allowed_origins'], [f'chrome-extension://{"b" * 32}/'])
 
+    def test_uninstall_removes_registration_and_keeps_key(self):
+        self.install(key='k3y')
+        manifest = Path(self.registry.store[CHROME_KEY])
+        launcher = Path(json.loads(manifest.read_text())['path'])
+        key = self.tmp / 'home/.config/doubtbot/gemini.key'
+        self.assertTrue(key.is_file())
+        setup.main(['--uninstall'])
+        self.assertEqual(self.registry.store, {})
+        self.assertFalse(manifest.exists())
+        self.assertFalse(launcher.exists())
+        self.assertTrue(key.is_file())
+        setup.main(['--uninstall'])  # nothing left to remove: still succeeds
+
     def test_extension_id_option_is_validated(self):
         with self.assertRaises(SystemExit):
             setup.main(['--extension-id', 'not-an-id'])

@@ -3,6 +3,7 @@
 
     python setup.py                      # asks for the extension ID
     python setup.py --extension-id ID    # non-interactive
+    python setup.py --uninstall          # remove the registration
 """
 import argparse
 import getpass
@@ -41,13 +42,38 @@ def register_windows(manifest):
         winreg.SetValueEx(key, '', 0, winreg.REG_SZ, str(manifest))
 
 
+def native_files(windows):
+    """(manifest, launcher or None) for this OS."""
+    if windows:
+        native = Path(os.environ['APPDATA']) / 'DoubtBot' / 'native-host'
+        return native / f'{HOST_NAME}.json', native / 'doubtbot-host.bat'
+    config = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config')))
+    return config / 'google-chrome' / 'NativeMessagingHosts' / f'{HOST_NAME}.json', None
+
+
+def uninstall(windows):
+    if windows:
+        import winreg
+        try:
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, WINDOWS_KEY)
+        except FileNotFoundError:
+            pass
+    for path in native_files(windows):
+        if path:
+            path.unlink(missing_ok=True)
+    print('Native host removed. The Gemini key, if any, was kept.')
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--extension-id', help='ID shown on the extensions page')
+    parser.add_argument('--uninstall', action='store_true', help='remove the registration')
     args = parser.parse_args(argv)
     windows = sys.platform == 'win32'
     if not (windows or sys.platform.startswith('linux')) or sys.version_info < (3, 10):
         raise SystemExit('This release requires Linux or Windows and Python 3.10+.')
+    if args.uninstall:
+        return uninstall(windows)
     root = Path(__file__).resolve().parent
     host = root / 'backend' / 'native_host.py'
     if not host.is_file():
@@ -59,14 +85,8 @@ def main(argv=None):
         extension_id = input('Paste the extension ID shown by Chrome: ').strip()
     if not re.fullmatch('[a-p]{32}', extension_id):
         raise SystemExit('Invalid Chrome extension ID.')
-    if windows:
-        native = Path(os.environ['APPDATA']) / 'DoubtBot' / 'native-host'
-        manifest = native / f'{HOST_NAME}.json'
-        launcher = native / 'doubtbot-host.bat'
-    else:
-        config = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config')))
-        manifest = config / 'google-chrome' / 'NativeMessagingHosts' / f'{HOST_NAME}.json'
-        launcher = host
+    manifest, launcher = native_files(windows)
+    launcher = launcher or host
     payload = {'name': HOST_NAME, 'description': 'Doubt Bot native backend',
                'path': str(launcher), 'type': 'stdio',
                'allowed_origins': [f'chrome-extension://{extension_id}/']}

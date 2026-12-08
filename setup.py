@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Register Doubt Bot's native host for Google Chrome on Linux."""
+"""Register Doubt Bot's native host for Google Chrome on Linux or Windows."""
 import getpass
 import json
 import os
@@ -8,12 +8,16 @@ import re
 import sys
 import tempfile
 
+HOST_NAME = 'com.doubtbot.backend'
+# Chrome on Windows finds native hosts through this per-user registry key.
+WINDOWS_KEY = rf'Software\Google\Chrome\NativeMessagingHosts\{HOST_NAME}'
 
-def write_private(path, data):
+
+def write_private(path, data, newline=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(dir=path.parent)
     try:
-        with os.fdopen(fd, 'w') as stream:
+        with os.fdopen(fd, 'w', newline=newline) as stream:
             stream.write(data)
         os.replace(name, path)
     finally:
@@ -21,9 +25,21 @@ def write_private(path, data):
             os.unlink(name)
 
 
+def windows_launcher(python, host):
+    """Chrome on Windows cannot start a .py file; it runs .bat hosts through cmd.exe."""
+    return f'@echo off\r\n"{python}" -I "{host}" %*\r\n'
+
+
+def register_windows(manifest):
+    import winreg
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, WINDOWS_KEY) as key:
+        winreg.SetValueEx(key, '', 0, winreg.REG_SZ, str(manifest))
+
+
 def main():
-    if not sys.platform.startswith('linux') or sys.version_info < (3, 10):
-        raise SystemExit('This release requires Linux and Python 3.10+.')
+    windows = sys.platform == 'win32'
+    if not (windows or sys.platform.startswith('linux')) or sys.version_info < (3, 10):
+        raise SystemExit('This release requires Linux or Windows and Python 3.10+.')
     root = Path(__file__).resolve().parent
     host = root / 'backend' / 'native_host.py'
     if not host.is_file():
@@ -33,10 +49,16 @@ def main():
     extension_id = input('Paste the extension ID shown by Chrome: ').strip()
     if not re.fullmatch('[a-p]{32}', extension_id):
         raise SystemExit('Invalid Chrome extension ID.')
-    config = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config')))
-    manifest = config / 'google-chrome' / 'NativeMessagingHosts' / 'com.doubtbot.backend.json'
-    payload = {'name': 'com.doubtbot.backend', 'description': 'Doubt Bot native backend',
-               'path': str(host), 'type': 'stdio',
+    if windows:
+        native = Path(os.environ['APPDATA']) / 'DoubtBot' / 'native-host'
+        manifest = native / f'{HOST_NAME}.json'
+        launcher = native / 'doubtbot-host.bat'
+    else:
+        config = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config')))
+        manifest = config / 'google-chrome' / 'NativeMessagingHosts' / f'{HOST_NAME}.json'
+        launcher = host
+    payload = {'name': HOST_NAME, 'description': 'Doubt Bot native backend',
+               'path': str(launcher), 'type': 'stdio',
                'allowed_origins': [f'chrome-extension://{extension_id}/']}
     if manifest.exists() and json.loads(manifest.read_text()) != payload:
         print('An existing native-host registration would be replaced.')
@@ -45,8 +67,14 @@ def main():
         backup = manifest.with_suffix('.json.previous')
         if not backup.exists():
             write_private(backup, manifest.read_text())
-    host.chmod(host.stat().st_mode | 0o100)
+    if windows:
+        # Pin the interpreter running setup.py; .bat needs CRLF line endings.
+        write_private(launcher, windows_launcher(sys.executable, host), newline='')
+    else:
+        host.chmod(host.stat().st_mode | 0o100)
     write_private(manifest, json.dumps(payload, indent=2) + '\n')
+    if windows:
+        register_windows(manifest)
     # Match the existing native host's credential location.
     key_path = Path.home() / '.config' / 'doubtbot' / 'gemini.key'
     if key_path.exists():

@@ -17,8 +17,8 @@ leaving their reading environment.
 
 ## Requirements
 
-- Linux
-- Google Chrome
+- Windows 10/11 or Linux
+- Google Chrome, Chromium or Microsoft Edge
 - Python 3.10+
 - Gemini API key (optional for Mock mode)
 
@@ -28,16 +28,34 @@ or background server is required.
 ## Installation
 
 1. Download or clone this repository.
-2. Open chrome://extensions in Google Chrome.
+2. Open chrome://extensions (edge://extensions in Edge).
 3. Enable Developer mode.
 4. Click Load unpacked and select the extension directory.
-5. Copy the extension ID displayed by Chrome.
-6. From the project directory, run:
-
-   python3 setup.py
-
+5. Copy the extension ID displayed by the browser.
+6. From the project directory, run `python3 setup.py` on Linux, or
+   `py setup.py` on Windows.
 7. Enter the extension ID and optionally a Gemini API key.
 8. Reload the extension and pin it to the browser toolbar.
+
+setup.py registers the native host for the current user only; no
+administrator rights are needed. Options:
+
+    setup.py --extension-id ID    # skip the ID prompt
+    setup.py --uninstall          # remove the registration (keeps the key)
+
+Where files go:
+
+| OS      | Gemini key                                  | Browser registration                              |
+|---------|---------------------------------------------|---------------------------------------------------|
+| Windows | `%APPDATA%\DoubtBot\gemini.key`             | `HKCU\Software\<vendor>\NativeMessagingHosts` keys |
+| Linux   | `$XDG_CONFIG_HOME/doubtbot/gemini.key` (default `~/.config`) | `~/.config/<browser>/NativeMessagingHosts/` |
+
+A key at the V0 location `~/.config/doubtbot/gemini.key` keeps working.
+On Windows the host runs through a `.bat` launcher that pins the Python
+used to run setup.py: rerun setup.py if that Python is moved or removed.
+
+Snap and Flatpak browsers are sandboxed and cannot start native hosts
+without extra setup; use a distribution package or the vendor build.
 
 ## Usage
 
@@ -91,8 +109,14 @@ Node.js is required for JavaScript development tests only.
     npm test
     python3 -m unittest discover -s tests -p 'test_*.py' -v
 
+On Windows, use a virtual environment in the project folder:
+
+    py -3 -m venv .venv
+    .venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v
+
 ## Release
 
 V0 — Initial functional release.
 
-Currently tested on Ubuntu and Google Chrome.
+Currently tested on Ubuntu and Google Chrome. Automated tests and the
+native-host install also pass on Windows 11.

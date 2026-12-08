@@ -77,7 +77,7 @@ class WindowsInstall(unittest.TestCase):
     def install(self, extension_id=EXT_ID, key=''):
         with patch('builtins.input', return_value=extension_id), \
              patch('getpass.getpass', return_value=key):
-            setup.main()
+            setup.main([])
 
     def test_install_registers_chrome_and_launcher_answers(self):
         self.install()
@@ -94,6 +94,20 @@ class WindowsInstall(unittest.TestCase):
     def test_rejects_bad_id(self):
         with self.assertRaises(SystemExit):
             self.install('not-an-id')
+        self.assertEqual(self.registry.store, {})
+
+    def test_extension_id_option_skips_prompt(self):
+        def no_input(*args):
+            raise AssertionError('prompted for the extension ID')
+
+        with patch('builtins.input', no_input), patch('getpass.getpass', return_value=''):
+            setup.main(['--extension-id', 'b' * 32])
+        payload = json.loads(Path(self.registry.store[CHROME_KEY]).read_text())
+        self.assertEqual(payload['allowed_origins'], [f'chrome-extension://{"b" * 32}/'])
+
+    def test_extension_id_option_is_validated(self):
+        with self.assertRaises(SystemExit):
+            setup.main(['--extension-id', 'not-an-id'])
         self.assertEqual(self.registry.store, {})
 
 

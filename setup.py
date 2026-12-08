@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Register Doubt Bot's native host for Google Chrome on Linux or Windows."""
+"""Register Doubt Bot's native host for Google Chrome on Linux or Windows.
+
+    python setup.py                      # asks for the extension ID
+    python setup.py --extension-id ID    # non-interactive
+"""
+import argparse
 import getpass
 import json
 import os
@@ -36,7 +41,10 @@ def register_windows(manifest):
         winreg.SetValueEx(key, '', 0, winreg.REG_SZ, str(manifest))
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument('--extension-id', help='ID shown on the extensions page')
+    args = parser.parse_args(argv)
     windows = sys.platform == 'win32'
     if not (windows or sys.platform.startswith('linux')) or sys.version_info < (3, 10):
         raise SystemExit('This release requires Linux or Windows and Python 3.10+.')
@@ -44,9 +52,11 @@ def main():
     host = root / 'backend' / 'native_host.py'
     if not host.is_file():
         raise SystemExit('Native host missing.')
-    print('Open chrome://extensions, enable Developer mode, and Load unpacked:')
-    print(root / 'extension')
-    extension_id = input('Paste the extension ID shown by Chrome: ').strip()
+    extension_id = args.extension_id
+    if extension_id is None:
+        print('Open chrome://extensions, enable Developer mode, and Load unpacked:')
+        print(root / 'extension')
+        extension_id = input('Paste the extension ID shown by Chrome: ').strip()
     if not re.fullmatch('[a-p]{32}', extension_id):
         raise SystemExit('Invalid Chrome extension ID.')
     if windows:

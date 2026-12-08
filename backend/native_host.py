@@ -60,7 +60,22 @@ def load_credentials():
         os.environ["GEMINI_API_KEY"] = path.read_text().strip()
 
 
+def use_binary_stdio():
+    """Keep Windows stdio in binary mode: messages are length-prefixed raw bytes.
+
+    Python 3 already opens the standard streams in binary mode; this guards
+    against an embedding or runtime that does not, where text mode would turn
+    a 0x0A byte of the length header into CR LF.
+    """
+    if sys.platform == "win32":
+        import msvcrt
+
+        msvcrt.setmode(sys.stdin.fileno(), os.O_BINARY)
+        msvcrt.setmode(sys.stdout.fileno(), os.O_BINARY)
+
+
 def main():
+    use_binary_stdio()
     try:
         message = receive()
 

@@ -177,6 +177,12 @@ class NativeMessagingTests(unittest.TestCase):
             native_exchange(struct.pack("=I", 300_000))
         )
 
+    def test_newline_bytes_in_frame_header(self):
+        # 2570 = 0x0A0A: both low header bytes are '\n'; text-mode stdio would corrupt them.
+        padding = " " * (2570 - len('{"message": "ping"}'))
+        frame = struct.pack("=I", 2570) + b'{"message": "ping"}' + padding.encode()
+        self.assertEqual(native_exchange(frame), {"ok": True, "message": "pong"})
+
     def test_truncated_message(self):
         self.assertIn(
             "error",

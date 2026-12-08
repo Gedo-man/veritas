@@ -16,6 +16,9 @@ import setup  # noqa: E402
 
 EXT_ID = 'a' * 32
 CHROME_KEY = r'Software\Google\Chrome\NativeMessagingHosts\com.doubtbot.backend'
+ALL_KEYS = {CHROME_KEY,
+            r'Software\Chromium\NativeMessagingHosts\com.doubtbot.backend',
+            r'Software\Microsoft\Edge\NativeMessagingHosts\com.doubtbot.backend'}
 
 
 class FakeRegistry:
@@ -79,8 +82,10 @@ class WindowsInstall(unittest.TestCase):
              patch('getpass.getpass', return_value=key):
             setup.main([])
 
-    def test_install_registers_chrome_and_launcher_answers(self):
+    def test_install_registers_all_browsers_and_launcher_answers(self):
         self.install()
+        self.assertEqual(set(self.registry.store), ALL_KEYS)
+        self.assertEqual(len(set(self.registry.store.values())), 1)  # one shared manifest
         manifest = Path(self.registry.store[CHROME_KEY])
         self.assertEqual(manifest, self.tmp / 'Roaming/DoubtBot/native-host/com.doubtbot.backend.json')
         payload = json.loads(manifest.read_text())
@@ -122,6 +127,49 @@ class WindowsInstall(unittest.TestCase):
         with self.assertRaises(SystemExit):
             setup.main(['--extension-id', 'not-an-id'])
         self.assertEqual(self.registry.store, {})
+
+
+class LinuxInstall(unittest.TestCase):
+    """Linux manifest placement; runs on any OS with the platform patched."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.config = self.tmp / 'config'
+        env = {'XDG_CONFIG_HOME': str(self.config), 'HOME': str(self.tmp / 'home'),
+               'USERPROFILE': str(self.tmp / 'home')}
+        self.patches = [patch.dict(os.environ, env), patch.object(sys, 'platform', 'linux'),
+                        patch('builtins.print'), patch('getpass.getpass', return_value='')]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in reversed(self.patches):
+            p.stop()
+
+    def manifest(self, browser_dir):
+        return self.config / browser_dir / 'NativeMessagingHosts/com.doubtbot.backend.json'
+
+    def test_defaults_to_chrome_when_no_browser_found(self):
+        setup.main(['--extension-id', EXT_ID])
+        self.assertTrue(self.manifest('google-chrome').is_file())
+
+    def test_registers_each_installed_browser_and_uninstall_removes_all(self):
+        for d in ('chromium', 'microsoft-edge'):
+            (self.config / d).mkdir(parents=True)
+        setup.main(['--extension-id', EXT_ID])
+        self.assertTrue(self.manifest('chromium').is_file())
+        self.assertTrue(self.manifest('microsoft-edge').is_file())
+        self.assertFalse(self.manifest('google-chrome').exists())
+        setup.main(['--uninstall'])
+        self.assertFalse(self.manifest('chromium').exists())
+        self.assertFalse(self.manifest('microsoft-edge').exists())
+
+    def test_declined_replacement_keeps_foreign_manifest(self):
+        other = {'name': 'com.doubtbot.backend', 'path': '/elsewhere'}
+        setup.write_private(self.manifest('google-chrome'), json.dumps(other))
+        with patch('builtins.input', return_value='n'), self.assertRaises(SystemExit):
+            setup.main(['--extension-id', EXT_ID])
+        self.assertEqual(json.loads(self.manifest('google-chrome').read_text()), other)
 
 
 if __name__ == '__main__':

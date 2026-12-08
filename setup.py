@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Register Doubt Bot's native host for Google Chrome on Linux or Windows.
+"""Register Doubt Bot's native host for Chrome, Chromium and Edge on Linux or Windows.
 
     python setup.py                      # asks for the extension ID
     python setup.py --extension-id ID    # non-interactive
@@ -15,8 +15,14 @@ import sys
 import tempfile
 
 HOST_NAME = 'com.doubtbot.backend'
-# Chrome on Windows finds native hosts through this per-user registry key.
-WINDOWS_KEY = rf'Software\Google\Chrome\NativeMessagingHosts\{HOST_NAME}'
+# On Windows each browser finds native hosts through a per-user registry key.
+WINDOWS_KEYS = {
+    'chrome': rf'Software\Google\Chrome\NativeMessagingHosts\{HOST_NAME}',
+    'chromium': rf'Software\Chromium\NativeMessagingHosts\{HOST_NAME}',
+    'edge': rf'Software\Microsoft\Edge\NativeMessagingHosts\{HOST_NAME}',
+}
+# On Linux each browser reads manifests from its own config directory.
+LINUX_DIRS = {'chrome': 'google-chrome', 'chromium': 'chromium', 'edge': 'microsoft-edge'}
 
 
 def write_private(path, data, newline=None):
@@ -38,30 +44,55 @@ def windows_launcher(python, host):
 
 def register_windows(manifest):
     import winreg
-    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, WINDOWS_KEY) as key:
-        winreg.SetValueEx(key, '', 0, winreg.REG_SZ, str(manifest))
+    for browser, subkey in WINDOWS_KEYS.items():
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, subkey) as key:
+            winreg.SetValueEx(key, '', 0, winreg.REG_SZ, str(manifest))
+        print(f'  {browser}: HKCU\\{subkey}')
 
 
-def native_files(windows):
-    """(manifest, launcher or None) for this OS."""
-    if windows:
-        native = Path(os.environ['APPDATA']) / 'DoubtBot' / 'native-host'
-        return native / f'{HOST_NAME}.json', native / 'doubtbot-host.bat'
+def windows_files():
+    native = Path(os.environ['APPDATA']) / 'DoubtBot' / 'native-host'
+    return native / f'{HOST_NAME}.json', native / 'doubtbot-host.bat'
+
+
+def linux_manifests(installed_only=True):
+    """{browser: manifest path}; only installed browsers, or Chrome if none is found."""
     config = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config')))
-    return config / 'google-chrome' / 'NativeMessagingHosts' / f'{HOST_NAME}.json', None
+    paths = {b: config / d / 'NativeMessagingHosts' / f'{HOST_NAME}.json'
+             for b, d in LINUX_DIRS.items()}
+    if not installed_only:
+        return paths
+    found = {b: p for b, p in paths.items() if p.parent.parent.is_dir()}
+    return found or {'chrome': paths['chrome']}
 
 
 def uninstall(windows):
     if windows:
         import winreg
-        try:
-            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, WINDOWS_KEY)
-        except FileNotFoundError:
-            pass
-    for path in native_files(windows):
-        if path:
-            path.unlink(missing_ok=True)
+        for subkey in WINDOWS_KEYS.values():
+            try:
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, subkey)
+            except FileNotFoundError:
+                pass
+        files = windows_files()
+    else:
+        files = linux_manifests(installed_only=False).values()
+    for path in files:
+        path.unlink(missing_ok=True)
     print('Native host removed. The Gemini key, if any, was kept.')
+
+
+def confirm_replace(manifest, payload):
+    """True if the manifest may be written; keeps one backup of a foreign registration."""
+    if not manifest.exists() or json.loads(manifest.read_text()) == payload:
+        return True
+    print(f'An existing native-host registration would be replaced: {manifest}')
+    if input('Replace it? [y/N] ').strip().lower() != 'y':
+        return False
+    backup = manifest.with_suffix('.json.previous')
+    if not backup.exists():
+        write_private(backup, manifest.read_text())
+    return True
 
 
 def main(argv=None):
@@ -80,29 +111,34 @@ def main(argv=None):
         raise SystemExit('Native host missing.')
     extension_id = args.extension_id
     if extension_id is None:
-        print('Open chrome://extensions, enable Developer mode, and Load unpacked:')
+        print('Open chrome://extensions (edge://extensions in Edge), enable Developer mode,')
+        print('click Load unpacked and select:')
         print(root / 'extension')
-        extension_id = input('Paste the extension ID shown by Chrome: ').strip()
+        extension_id = input('Paste the extension ID shown by the browser: ').strip()
     if not re.fullmatch('[a-p]{32}', extension_id):
-        raise SystemExit('Invalid Chrome extension ID.')
-    manifest, launcher = native_files(windows)
-    launcher = launcher or host
+        raise SystemExit('Invalid extension ID.')
+    if windows:
+        manifest, launcher = windows_files()
+        targets = {'all': manifest}
+    else:
+        launcher = host
+        targets = linux_manifests()
     payload = {'name': HOST_NAME, 'description': 'Doubt Bot native backend',
                'path': str(launcher), 'type': 'stdio',
                'allowed_origins': [f'chrome-extension://{extension_id}/']}
-    if manifest.exists() and json.loads(manifest.read_text()) != payload:
-        print('An existing native-host registration would be replaced.')
-        if input('Replace it? [y/N] ').strip().lower() != 'y':
-            raise SystemExit('No changes made.')
-        backup = manifest.with_suffix('.json.previous')
-        if not backup.exists():
-            write_private(backup, manifest.read_text())
+    targets = {b: m for b, m in targets.items() if confirm_replace(m, payload)}
+    if not targets:
+        raise SystemExit('No changes made.')
     if windows:
         # Pin the interpreter running setup.py; .bat needs CRLF line endings.
         write_private(launcher, windows_launcher(sys.executable, host), newline='')
     else:
         host.chmod(host.stat().st_mode | 0o100)
-    write_private(manifest, json.dumps(payload, indent=2) + '\n')
+    print('Registered native host for:')
+    for browser, manifest in targets.items():
+        write_private(manifest, json.dumps(payload, indent=2) + '\n')
+        if not windows:
+            print(f'  {browser}: {manifest}')
     if windows:
         register_windows(manifest)
     # Match the existing native host's credential location.

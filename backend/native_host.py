@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from backend.validation import validate, normalize
 from backend.providers import ADAPTERS, ProviderError, provider_health
+from backend.paths import key_candidates
 
 MAX_MESSAGE_BYTES = 256 * 1024
 
@@ -54,10 +55,10 @@ def send(message):
 
 def load_credentials():
     """Read credentials from the user's private configuration."""
-    path = Path.home() / ".config/doubtbot/gemini.key"
-
-    if path.is_file():
-        os.environ["GEMINI_API_KEY"] = path.read_text().strip()
+    for path in key_candidates():
+        if path.is_file():
+            os.environ["GEMINI_API_KEY"] = path.read_text().strip()
+            return
 
 
 def use_binary_stdio():

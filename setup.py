@@ -14,6 +14,9 @@ import re
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from backend import paths  # noqa: E402
+
 HOST_NAME = 'com.doubtbot.backend'
 # On Windows each browser finds native hosts through a per-user registry key.
 WINDOWS_KEYS = {
@@ -51,7 +54,7 @@ def register_windows(manifest):
 
 
 def windows_files():
-    native = Path(os.environ['APPDATA']) / 'DoubtBot' / 'native-host'
+    native = paths.config_dir() / 'native-host'
     return native / f'{HOST_NAME}.json', native / 'doubtbot-host.bat'
 
 
@@ -141,18 +144,24 @@ def main(argv=None):
             print(f'  {browser}: {manifest}')
     if windows:
         register_windows(manifest)
-    # Match the existing native host's credential location.
-    key_path = Path.home() / '.config' / 'doubtbot' / 'gemini.key'
-    if key_path.exists():
-        key_path.chmod(0o600)
-        print('Existing Gemini key retained.')
-    else:
-        key = getpass.getpass('Gemini API key (Enter to use Mock only): ').strip()
-        if key:
-            key_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            key_path.parent.chmod(0o700)
-            write_private(key_path, key + '\n')
+    store_key()
     print('Registered. Reload the extension, refresh a webpage, and test Mock.')
+
+
+def store_key():
+    """Keep an existing key (current or V0 location), else ask for one."""
+    existing = [p for p in paths.key_candidates() if p.is_file()]
+    if existing:
+        existing[0].chmod(0o600)
+        print(f'Existing Gemini key retained: {existing[0]}')
+        return
+    key = getpass.getpass('Gemini API key (Enter to use Mock only): ').strip()
+    if key:
+        # On Windows %APPDATA% is private to the user through its ACL; chmod is POSIX-only.
+        key_path = paths.config_dir() / 'gemini.key'
+        key_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        key_path.parent.chmod(0o700)
+        write_private(key_path, key + '\n')
 
 
 if __name__ == '__main__':

@@ -114,14 +114,32 @@ class WindowsInstall(unittest.TestCase):
         self.install(key='k3y')
         manifest = Path(self.registry.store[CHROME_KEY])
         launcher = Path(json.loads(manifest.read_text())['path'])
-        key = self.tmp / 'home/.config/doubtbot/gemini.key'
-        self.assertTrue(key.is_file())
+        key = self.tmp / 'Roaming/DoubtBot/gemini.key'
+        self.assertEqual(key.read_text(), 'k3y\n')
         setup.main(['--uninstall'])
         self.assertEqual(self.registry.store, {})
         self.assertFalse(manifest.exists())
         self.assertFalse(launcher.exists())
         self.assertTrue(key.is_file())
         setup.main(['--uninstall'])  # nothing left to remove: still succeeds
+
+    def test_v0_key_location_is_kept_and_read_by_host(self):
+        legacy = self.tmp / 'home/.config/doubtbot/gemini.key'
+        legacy.parent.mkdir(parents=True)
+        legacy.write_text('old-key\n')
+
+        def no_prompt(*args, **kwargs):
+            raise AssertionError('asked for a key although one exists')
+
+        with patch('builtins.input', return_value=EXT_ID), patch('getpass.getpass', no_prompt):
+            setup.main([])
+        self.assertFalse((self.tmp / 'Roaming/DoubtBot/gemini.key').exists())
+        sys.modules.pop('backend.native_host', None)
+        from backend import native_host
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('GEMINI_API_KEY', None)
+            native_host.load_credentials()
+            self.assertEqual(os.environ['GEMINI_API_KEY'], 'old-key')
 
     def test_extension_id_option_is_validated(self):
         with self.assertRaises(SystemExit):
@@ -163,6 +181,11 @@ class LinuxInstall(unittest.TestCase):
         setup.main(['--uninstall'])
         self.assertFalse(self.manifest('chromium').exists())
         self.assertFalse(self.manifest('microsoft-edge').exists())
+
+    def test_key_goes_under_xdg_config_home(self):
+        with patch('getpass.getpass', return_value='k3y'):
+            setup.main(['--extension-id', EXT_ID])
+        self.assertEqual((self.config / 'doubtbot/gemini.key').read_text(), 'k3y\n')
 
     def test_declined_replacement_keeps_foreign_manifest(self):
         other = {'name': 'com.doubtbot.backend', 'path': '/elsewhere'}

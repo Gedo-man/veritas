@@ -1,4 +1,4 @@
-# DoubtBot V0
+# DoubtBot
 
 A browser-based learning assistant that lets users ask questions
 about webpage content and explore branching conversations without
@@ -17,8 +17,8 @@ leaving their reading environment.
 
 ## Requirements
 
-- Linux
-- Google Chrome
+- Windows 10/11 or Linux
+- Google Chrome, Chromium or Microsoft Edge
 - Python 3.10+
 - Gemini API key (optional for Mock mode)
 
@@ -28,16 +28,34 @@ or background server is required.
 ## Installation
 
 1. Download or clone this repository.
-2. Open chrome://extensions in Google Chrome.
-3. Enable Developer mode.
-4. Click Load unpacked and select the extension directory.
-5. Copy the extension ID displayed by Chrome.
-6. From the project directory, run:
+2. From the project directory, run `python3 setup.py` on Linux, or
+   `py setup.py` on Windows.
+3. Optionally enter a Gemini API key; setup.py checks it with Google
+   before saving it. Press Enter to use Mock only.
+4. If the extension is not loaded yet, setup.py shows how: open
+   chrome://extensions (edge://extensions in Edge), enable Developer
+   mode, click Load unpacked and select the extension directory.
+5. Reload the extension and pin it to the browser toolbar.
 
-   python3 setup.py
+setup.py registers the native host for the current user only; no
+administrator rights are needed. Options:
 
-7. Enter the extension ID and optionally a Gemini API key.
-8. Reload the extension and pin it to the browser toolbar.
+    setup.py --extension-id ID    # use this ID instead of working it out
+    setup.py --uninstall          # remove the registration (keeps the key)
+
+Where files go:
+
+| OS      | Gemini key                                  | Browser registration                              |
+|---------|---------------------------------------------|---------------------------------------------------|
+| Windows | `%APPDATA%\DoubtBot\gemini.key`             | `HKCU\Software\<vendor>\NativeMessagingHosts` keys |
+| Linux   | `$XDG_CONFIG_HOME/doubtbot/gemini.key` (default `~/.config`) | `~/.config/<browser>/NativeMessagingHosts/` |
+
+A key at the V0 location `~/.config/doubtbot/gemini.key` keeps working.
+On Windows the host runs through a `.bat` launcher that pins the Python
+used to run setup.py: rerun setup.py if that Python is moved or removed.
+
+Snap and Flatpak browsers are sandboxed and cannot start native hosts
+without extra setup; use a distribution package or the vendor build.
 
 ## Usage
 
@@ -91,8 +109,25 @@ Node.js is required for JavaScript development tests only.
     npm test
     python3 -m unittest discover -s tests -p 'test_*.py' -v
 
+On Windows, use a virtual environment in the project folder:
+
+    py -3 -m venv .venv
+    .venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v
+
 ## Release
 
-V0 — Initial functional release.
+v0.1.0 — DoubtBot for Windows and Linux on Chromium-based browsers.
 
-Currently tested on Ubuntu and Google Chrome.
+Tested on:
+
+| Platform                          | Browsers             | What was tested                          |
+|-----------------------------------|----------------------|------------------------------------------|
+| Windows 11                        | Chrome, Edge         | Automated tests, install, Mock and Gemini |
+| Native Linux (Ubuntu)             | Chrome               | Automated tests, install, Mock and Gemini |
+| Ubuntu 24.04 on Windows (WSL 2)   | none (host only)     | Automated tests, install, native-host messages |
+
+On WSL the browser normally runs on Windows, and Windows browsers
+cannot start a native host registered inside WSL: install on Windows
+to use DoubtBot in a Windows browser.
+
+macOS is not supported yet.

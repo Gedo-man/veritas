@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from backend.validation import validate, normalize
 from backend.providers import ADAPTERS, ProviderError, provider_health
+from backend.paths import key_candidates
 
 MAX_MESSAGE_BYTES = 256 * 1024
 
@@ -54,13 +55,28 @@ def send(message):
 
 def load_credentials():
     """Read credentials from the user's private configuration."""
-    path = Path.home() / ".config/doubtbot/gemini.key"
+    for path in key_candidates():
+        if path.is_file():
+            os.environ["GEMINI_API_KEY"] = path.read_text().strip()
+            return
 
-    if path.is_file():
-        os.environ["GEMINI_API_KEY"] = path.read_text().strip()
+
+def use_binary_stdio():
+    """Keep Windows stdio in binary mode: messages are length-prefixed raw bytes.
+
+    Python 3 already opens the standard streams in binary mode; this guards
+    against an embedding or runtime that does not, where text mode would turn
+    a 0x0A byte of the length header into CR LF.
+    """
+    if sys.platform == "win32":
+        import msvcrt
+
+        msvcrt.setmode(sys.stdin.fileno(), os.O_BINARY)
+        msvcrt.setmode(sys.stdout.fileno(), os.O_BINARY)
 
 
 def main():
+    use_binary_stdio()
     try:
         message = receive()
 

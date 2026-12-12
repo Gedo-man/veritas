@@ -1,7 +1,9 @@
 """DOM interaction test with simulated Chrome messaging (no provider requests)."""
 from pathlib import Path
 import os
+import sys
 from playwright.sync_api import sync_playwright
+shots=Path(sys.argv[1]) if len(sys.argv)>1 else None
 
 source=(Path(__file__).resolve().parents[1]/'extension/selection-ui.js').read_text()
 with sync_playwright() as p:
@@ -39,9 +41,22 @@ with sync_playwright() as p:
     page.get_by_text('Continue this conversation or select a branch.').wait_for(timeout=5000)
     assert page.get_by_text('Mock answer: How?',exact=True).is_visible()
     assert page.evaluate("calls.filter(x=>x==='db-confirm').length")==2
-    page.get_by_role('combobox',name='Conversation branch').select_option(label='Why?');page.get_by_text('Mock answer: How?',exact=True).wait_for(state='hidden');submit('Alternative?')
+    page.get_by_role('combobox',name='Conversation branch').select_option(label='↳ Why?');page.get_by_text('Mock answer: How?',exact=True).wait_for(state='hidden');submit('Alternative?')
     page.get_by_role('button',name='Continue in side panel').click();page.wait_for_function('window.sent !== undefined');assert page.evaluate('window.sent')=={'type':'doubtbot-selection','draft':'','parent':'3','selected':'A residual connection preserves the input.'}
     select('#excluded');page.wait_for_timeout(200);assert not ask.is_visible()
     select('#other');ask.wait_for(state='visible');ask.click();page.get_by_text('Ask a short question about this text.').wait_for();assert not page.get_by_text('Mock answer: Why?',exact=True).is_visible();page.keyboard.press('Escape');assert not page.get_by_role('textbox',name='Question about selected text').is_visible()
+    # Keyboard-only flow: Ctrl+Enter reviews, Ctrl+Enter again confirms; readable review summary.
+    select('#target');ask.wait_for(state='visible');ask.click();page.get_by_text('Continue this conversation or select a branch.').wait_for()
+    box=page.get_by_role('textbox',name='Question about selected text');box.fill('Keyboard?');box.press('Control+Enter')
+    page.get_by_text('Check what will be sent, then confirm.').wait_for();assert page.get_by_text('The selected text (42 characters)').is_visible()
+    if shots: page.screenshot(path=str(shots/'popup-review.png'))
+    box.press('Control+Enter');page.get_by_text('Mock answer: Keyboard?',exact=True).wait_for()
+    if shots: page.screenshot(path=str(shots/'popup-thread.png'))
+    # Dragging the header moves the popup and it stays there when the page scrolls.
+    pop=page.get_by_role('region',name='Doubt Bot quick question');before=pop.bounding_box()
+    page.mouse.move(before['x']+60,before['y']+18);page.mouse.down();page.mouse.move(before['x']+260,before['y']+118,steps=5);page.mouse.up()
+    after=pop.bounding_box();assert abs(after['x']-before['x']-200)<3 and abs(after['y']-before['y']-100)<3,(before,after)
+    if shots: page.screenshot(path=str(shots/'popup-dragged.png'))
+    page.get_by_role('button',name='Close',exact=True).click()
     browser.close()
 print('DOM popup: review, answer display, follow-up, hover restoration without confirm, branch switching, handoff, exclusions and Escape passed (messaging stub).')

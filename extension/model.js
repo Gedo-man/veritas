@@ -45,3 +45,49 @@ export function buildPayload({provider, question, anchor, nearby, nodes, parent}
         }
     };
 }
+
+/**
+ * Lay out one page's conversation forest as rows and lanes (like `git log --graph`).
+ * Each node gets one row (pre-order). The first child continues its parent's lane;
+ * every other child takes the lowest lane free from the parent's row to the end of
+ * its own subtree, so edges never cross a node. Roots are ordered newest activity first.
+ * `collapsed` holds ids whose descendants are hidden; `hidden` counts them.
+ */
+export function laneLayout(list, collapsed = new Set()) {
+    const byId = new Map(list.map(n => [n.id, n]));
+    const kids = new Map();
+    for (const n of list) {
+        const p = byId.has(n.parent) ? n.parent : null;
+        if (!kids.has(p)) kids.set(p, []);
+        kids.get(p).push(n);
+    }
+    const byTime = (a, b) => a.created.localeCompare(b.created) || a.id.localeCompare(b.id);
+    for (const group of kids.values()) group.sort(byTime);
+    const latest = new Map();
+    const newest = n => {
+        if (!latest.has(n.id)) latest.set(n.id, (kids.get(n.id) || []).map(newest).reduce((a, b) => a > b ? a : b, n.created));
+        return latest.get(n.id);
+    };
+    const size = n => (kids.get(n.id) || []).reduce((s, c) => s + 1 + size(c), 0);
+    const roots = [...(kids.get(null) || [])].sort((a, b) => newest(b).localeCompare(newest(a)) || byTime(a, b));
+
+    const rows = [], edges = [], busy = [];
+    let lanes = 0;
+    const take = () => { let l = 0; while (busy[l]) l++; busy[l] = true; lanes = Math.max(lanes, l + 1); return l; };
+    function visit(n, lane, depth, from) {
+        const row = rows.length;
+        const children = collapsed.has(n.id) ? [] : (kids.get(n.id) || []);
+        rows.push({id: n.id, row, lane, depth, parent: from ? from.id : null,
+            children: (kids.get(n.id) || []).length,
+            hidden: collapsed.has(n.id) ? size(n) : 0});
+        if (from) edges.push({from: from.id, to: n.id, fromRow: from.row, fromLane: from.lane, toRow: row, toLane: lane});
+        const branchLanes = children.slice(1).map(take);
+        children.forEach((c, i) => {
+            const l = i ? branchLanes[i - 1] : lane;
+            visit(c, l, depth + 1, {id: n.id, row, lane});
+            if (i) busy[l] = false;
+        });
+    }
+    for (const r of roots) { const l = take(); visit(r, l, 0, null); busy[l] = false; }
+    return {rows, edges, lanes};
+}

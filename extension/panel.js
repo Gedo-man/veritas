@@ -1,6 +1,7 @@
 /** Side-panel controller. The selected node identifies the active branch. */
 import {requestAnswer, pageKey as makePageKey, pageIdentity, sameAnchor, appendAnswer, readTree} from './conversation.js';
 import {lineage, buildPayload, resolveAnchor} from './model.js';
+import {renderGraph, hidePreview} from './graph-view.js';
 
 const $ = id => document.getElementById(id);
 const session = chrome.storage.session;
@@ -136,7 +137,6 @@ async function load() {
         parent = nodes[result.resume] && sameAnchor(nodes[result.resume].anchor, snapshot.anchor)
             ? result.resume : null;
         previousAnchor = null;
-        $('branchGraph').open = Boolean(parent);
     }
     populateAnchors(freshDraft && snapshot.anchor ? snapshot.anchor.id : selected);
     renderWebsite();
@@ -149,50 +149,63 @@ async function load() {
 
 const reload = () => load().catch(report);
 
-// Conversation library and tree rendering.
-function groupConversations() {
-    const groups = new Map();
-    for (const node of Object.values(nodes)) {
-        const root = lineage(nodes, node.id)[0];
-        if (!groups.has(root.id)) groups.set(root.id, []);
-        groups.get(root.id).push(node);
-    }
-    return groups;
+// Conversation map: one compact graph for every conversation on this page.
+let collapsed = new Set();
+let collapsedFor = null;
+let graphQuery = '';
+let graphFocus = null;
+
+function defaultCollapse() {
+    if (collapsedFor === pageKey) return;
+    collapsedFor = pageKey;
+    graphQuery = '';
+    $('graphSearch').value = '';
+    const all = Object.values(nodes);
+    const activeRoot = parent ? lineage(nodes, parent)[0].id : null;
+    // Small pages show everything; larger ones start with each conversation folded.
+    collapsed = new Set(all.length > 12
+        ? all.filter(n => !n.parent && n.id !== activeRoot && all.some(c => c.parent === n.id)).map(n => n.id)
+        : []);
 }
 
-function renderNavigation() {
-    const groups = groupConversations();
-    const active = Boolean(parent);
-    $('home').hidden = !active;
-    $('libraryHeading').hidden = active;
-    $('libraryHeading').textContent = $('unsaved').checked ? 'Temporary branches' : 'Previous branches';
-    $('conversationList').hidden = active;
-    $('conversationList').replaceChildren();
-    $('question').placeholder = active ? 'Ask a follow-up...' : 'Start a new conversation branch...';
-    if (active) return groups.get(lineage(nodes, parent)[0].id) || [];
+function openNode(id) {
+    parent = id;
+    previousAnchor = null;
+    for (const n of lineage(nodes, id)) collapsed.delete(n.id);
+    graphFocus = id;
+    invalidate();
+    render();
+    $('question').focus();
+}
 
-    const newest = group => [...group].sort((a, b) => b.created.localeCompare(a.created))[0];
-    const ordered = [...groups.entries()].map(([id, group]) => [id, newest(group)])
-        .sort((a, b) => b[1].created.localeCompare(a[1].created));
-    for (const [id, latest] of ordered) {
-        const button = document.createElement('button');
-        button.className = 'conversation-entry';
-        const title = document.createElement('strong');
-        title.textContent = nodes[id].question;
-        button.title = title.textContent;
-        button.append(title);
-        button.disabled = busy;
-        button.onclick = () => {
-            parent = latest.id;
-            previousAnchor = null;
-            $('question').value = '';
-            $('branchGraph').open = true;
-            invalidate();
-            render();
-        };
-        $('conversationList').append(button);
+function toggleNode(id, focusId = null) {
+    if (collapsed.has(id)) collapsed.delete(id); else collapsed.add(id);
+    graphFocus = focusId;
+    renderMap();
+    if (focusId) $('tree').querySelector(`[data-id="${CSS.escape(focusId)}"]`)?.focus();
+}
+
+function renderMap() {
+    const count = Object.keys(nodes).length;
+    const active = Boolean(parent);
+    defaultCollapse();
+    $('home').hidden = !active;
+    $('graphPanel').hidden = count === 0;
+    $('emptyState').hidden = count !== 0 || active;
+    $('graphPanel').dataset.mode = active ? 'thread' : 'home';
+    const roots = Object.values(nodes).filter(n => !n.parent).length;
+    const label = $('unsaved').checked ? 'Temporary' : 'Conversations';
+    $('graphTitle').textContent = `${label} · ${roots} thread${roots === 1 ? '' : 's'}, ${count} question${count === 1 ? '' : 's'}`;
+    $('question').placeholder = active ? 'Ask a follow-up (branches from the selected question)…' : 'Start a new conversation…';
+    const shown = renderGraph($('tree'), {
+        nodes, parent, busy, query: graphQuery, collapsed,
+        onOpen: openNode, onToggle: toggleNode, focusId: graphFocus
+    });
+    $('graphNoMatch').hidden = !(count && graphQuery && !shown);
+    for (const id of ['graphSearch', 'graphCollapseAll', 'graphExpandAll']) $(id).disabled = busy;
+    if (active && $('graphPanel').open !== false) {
+        $('tree').querySelector('[aria-selected="true"]')?.scrollIntoView({block: 'nearest'});
     }
-    return [];
 }
 
 let tooltipTimer;
@@ -236,8 +249,7 @@ function attachReference(bubble, text) {
 
 function render() {
     removeTooltip();
-    const group = renderNavigation();
-    renderGraph(group);
+    renderMap();
     const thread = $('thread');
     thread.replaceChildren();
     for (const n of lineage(nodes, parent)) {
@@ -255,132 +267,6 @@ function render() {
     }
     controls();
 }
-
-function renderGraph(all) {
-    const container = $('tree');
-    const preview = $('graphPreview');
-
-    container.replaceChildren();
-    preview.hidden = true;
-
-    $('branchGraph').hidden = all.length === 0;
-    $('graphTitle').textContent =
-        `Branch graph (${all.length})`;
-
-    if (!all.length) return;
-
-    const active = new Set(
-        lineage(nodes, parent).map(n => n.id)
-    );
-
-    const childrenByParent = new Map();
-    for (const node of all) {
-        if (!childrenByParent.has(node.parent)) childrenByParent.set(node.parent, []);
-        childrenByParent.get(node.parent).push(node);
-    }
-    const positions = new Map();
-    let column = 0;
-    let maxDepth = 0;
-
-    // Assign each node a position based on its descendants.
-    function layout(node, depth) {
-        const children = childrenByParent.get(node.id) || [];
-
-        const childPositions = children.map(
-            child => layout(child, depth + 1)
-        );
-
-        const x = childPositions.length
-            ? childPositions.reduce((a, b) => a + b, 0)
-                / childPositions.length
-            : column++ * 140 + 70;
-
-        positions.set(node.id, {
-            x,
-            y: depth * 75 + 25
-        });
-
-        maxDepth = Math.max(maxDepth, depth);
-        return x;
-    }
-
-    all.filter(n => !n.parent).forEach(n => layout(n, 0));
-
-    const canvas = document.createElement('div');
-    canvas.className = 'graph-canvas';
-    canvas.style.width = Math.max(140, column * 140) + 'px';
-    canvas.style.height = (maxDepth * 75 + 55) + 'px';
-
-    const ns = 'http://www.w3.org/2000/svg';
-    const edges = document.createElementNS(ns, 'svg');
-    edges.classList.add('graph-edges');
-
-    // Draw parent-child connections.
-    for (const n of all) {
-        const a = positions.get(n.parent);
-        const b = positions.get(n.id);
-
-        if (!a || !b) continue;
-
-        const line = document.createElementNS(ns, 'line');
-
-        line.setAttribute('x1', a.x);
-        line.setAttribute('y1', a.y);
-        line.setAttribute('x2', b.x);
-        line.setAttribute('y2', b.y);
-
-        line.setAttribute(
-            'stroke',
-            active.has(n.id) ? '#22c55e' : '#888'
-        );
-
-        line.setAttribute('stroke-width', '2');
-        edges.append(line);
-    }
-
-    canvas.append(edges);
-
-    // Render clickable conversation nodes.
-    for (const n of all) {
-        const pos = positions.get(n.id);
-        if (!pos) continue;
-
-        const button = document.createElement('button');
-
-        button.className = 'graph-node';
-        button.textContent = n.question;
-        button.style.left = pos.x + 'px';
-        button.style.top = pos.y + 'px';
-
-        button.dataset.active = String(active.has(n.id));
-        button.setAttribute('aria-current', String(n.id === parent));
-        button.setAttribute('aria-label', n.question);
-        button.disabled = busy;
-
-        button.onpointerenter = () => {
-            preview.textContent =
-                'Q: ' + n.question + '\n\nA: ' +
-                n.answer.slice(0, 400);
-
-            preview.hidden = false;
-        };
-
-        button.onpointerleave = () => {
-            preview.hidden = true;
-        };
-
-        button.onclick = () => {
-            parent = n.id;
-            invalidate();
-            render();
-        };
-
-        canvas.append(button);
-    }
-
-    container.append(canvas);
-}
-
 
 // Build and optionally review a request before crossing the native-host boundary.
 function openAnchorPicker(openEditor) {
@@ -662,7 +548,21 @@ chrome.tabs.onActivated.addListener(reload);
 chrome.tabs.onUpdated.addListener((id, change) => {
     if (id === tab?.id && (change.url || change.status === 'complete')) reload();
 });
-window.addEventListener('resize', removeTooltip);
+window.addEventListener('resize', () => { removeTooltip(); hidePreview(); });
+$('graphSearch').oninput = () => { graphQuery = $('graphSearch').value; graphFocus = null; renderMap(); };
+$('graphSearch').onkeydown = event => {
+    const first = $('tree').querySelector('[data-match="true"]');
+    if (event.key === 'Enter' && first) { event.preventDefault(); openNode(first.dataset.id); }
+    if (event.key === 'ArrowDown') { event.preventDefault(); ($('tree').querySelector('[tabindex="0"]') || first)?.focus(); }
+    if (event.key === 'Escape' && graphQuery) { event.preventDefault(); $('graphSearch').value = ''; graphQuery = ''; renderMap(); }
+};
+$('graphCollapseAll').onclick = () => {
+    collapsed = new Set(Object.values(nodes).filter(n => Object.values(nodes).some(c => c.parent === n.id)).map(n => n.id));
+    if (parent) for (const n of lineage(nodes, parent).slice(0, -1)) collapsed.delete(n.id);
+    renderMap();
+};
+$('graphExpandAll').onclick = () => { collapsed = new Set(); renderMap(); };
+$('tree').addEventListener('scroll', () => hidePreview({keepPending: true}));
 controls();
 reload();
 checkProvider().catch(report);

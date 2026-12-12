@@ -6,7 +6,36 @@
     host.style.cssText = 'all:initial;position:fixed;z-index:2147483647;top:0;left:0;width:0;height:0';
     const shadow = host.attachShadow({ mode: 'closed' });
     const style = document.createElement('style');
-    style.textContent = `:host{color-scheme:light dark} *{box-sizing:border-box} [hidden]{display:none!important} .surface{position:fixed; font:14px/1.45 system-ui,sans-serif;color:#17212f;background:#fff;border:1px solid #d8dee8;border-radius:12px;box-shadow:0 8px 28px #0003;max-width:calc(100vw - 16px)} .toolbar{display:flex;gap:4px;padding:4px} button{font:inherit;cursor:pointer;border:0;border-radius:7px;padding:7px 11px;background:#eef2f7;color:#17212f} button:hover{background:#dde6f4} button:focus-visible,textarea:focus-visible{outline:2px solid #2563eb;outline-offset:2px} .primary{background:#2359bb;color:white} .primary:hover{background:#19499e} .popup{width:360px;padding:12px;max-height:calc(100vh - 16px);overflow:auto} .head{display:flex;align-items:center;justify-content:space-between;font-weight:650} textarea{font:inherit;width:100%;min-height:78px;resize:vertical;padding:8px;border:1px solid #aeb8c7;border-radius:8px;background:#fff;color:#17212f;margin:10px 0 6px} .foot{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:6px} .popup select{font:inherit;max-width:100%;margin:4px 4px 4px 0;padding:5px;border:1px solid #aeb8c7;border-radius:6px;background:inherit;color:inherit}.popup p{margin:6px 0}.popup label{font-size:12px}button:disabled{opacity:.5;cursor:wait} .hint{font-size:12px;color:#536174;margin:5px 0} @media(prefers-color-scheme:dark){.surface,textarea{background:#20252d;color:#e9edf4;border-color:#525b69} button{background:#353e4b;color:#e9edf4} button:hover{background:#455163}.hint{color:#b8c2d2}}`;
+    style.textContent = `:host{color-scheme:light dark} *{box-sizing:border-box} [hidden]{display:none!important}
+.surface{--bg:#ffffff;--fg:#17212f;--muted:#5b6777;--line:#dde3ec;--soft:#f2f5f9;--accent:#2563eb;--accent-fg:#fff;--bubble:#e8effc;
+ position:fixed;font:14px/1.45 system-ui,sans-serif;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 40px #0f172a33,0 2px 6px #0f172a1a;max-width:calc(100vw - 16px)}
+@media(prefers-color-scheme:dark){.surface{--bg:#1d222a;--fg:#e8edf4;--muted:#a6b0bf;--line:#3a4250;--soft:#272e38;--accent:#5b8cf5;--bubble:#2b3a57}}
+.toolbar{display:flex;gap:2px;padding:3px;border-radius:10px}
+button{font:inherit;cursor:pointer;border:0;border-radius:8px;padding:6px 11px;background:var(--soft);color:var(--fg)}
+button:hover{filter:brightness(.95)} button:focus-visible,textarea:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.primary{background:var(--accent);color:var(--accent-fg)} .ghost{background:transparent;color:var(--muted);padding:4px 7px} .ghost:hover{background:var(--soft);color:var(--fg)}
+button:disabled{opacity:.5;cursor:wait}
+.popup{width:400px;min-width:300px;min-height:220px;max-height:calc(100vh - 16px);display:flex;flex-direction:column;overflow:hidden;resize:both;padding:0}
+.head{display:flex;align-items:center;gap:6px;padding:8px 8px 8px 14px;border-bottom:1px solid var(--line);cursor:grab;user-select:none;touch-action:none}
+.head:active{cursor:grabbing} .title{font-weight:650;flex:1;display:flex;align-items:center;gap:7px} .title i{width:8px;height:8px;border-radius:50%;background:var(--accent);display:inline-block}
+.body{flex:1;min-height:0;overflow:auto;padding:10px 14px;display:flex;flex-direction:column;gap:8px}
+.quote{margin:0;font-size:12.5px;color:var(--muted);border-left:3px solid #d29b1f;padding:2px 0 2px 9px;white-space:pre-wrap;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;cursor:pointer}
+.quote[data-open="true"]{display:block;max-height:140px;overflow:auto}
+.thread{display:flex;flex-direction:column;gap:8px;white-space:pre-wrap;overflow-wrap:anywhere}
+.q{align-self:flex-end;max-width:88%;background:var(--bubble);padding:7px 11px;border-radius:12px 12px 3px 12px}
+.a{font-size:13.5px;line-height:1.55}
+.typing{display:flex;gap:4px;padding:4px 2px} .typing span{width:6px;height:6px;border-radius:50%;background:var(--muted);animation:b 1s infinite ease-in-out} .typing span:nth-child(2){animation-delay:.15s} .typing span:nth-child(3){animation-delay:.3s}
+@keyframes b{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
+@media(prefers-reduced-motion:reduce){.typing span{animation:none;opacity:.6}}
+.hint{font-size:12px;color:var(--muted);margin:0}
+.composer{border-top:1px solid var(--line);padding:10px 14px 12px;display:flex;flex-direction:column;gap:8px}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.popup select{font:inherit;font-size:12px;min-width:0;max-width:62%;padding:4px 6px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--fg)}
+.popup select[aria-label="Provider"]{max-width:30%}
+textarea{font:inherit;width:100%;min-height:64px;max-height:200px;resize:vertical;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg)}
+.review{border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12px;background:var(--soft)}
+.review ul{margin:4px 0;padding-left:18px} .review pre{max-height:150px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;margin:6px 0 0}
+.foot{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:6px} .foot .spacer{flex:1} .keys{font-size:11px;color:var(--muted)}`;
     const bar = document.createElement('div');
     bar.className = 'surface toolbar';
     bar.hidden = true;
@@ -15,14 +44,21 @@
     pop.hidden = true;
     pop.setAttribute('aria-label', 'Doubt Bot quick question');
     const btn = (label, cls = '') => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.className = cls; return b; };
-    const ask = btn('Ask', 'primary'), expand = btn('Side panel');
+    const ask = btn('Ask', 'primary'), expand = btn('Side panel', 'ghost');
     bar.append(ask, expand);
     const head = document.createElement('div');
     head.className = 'head';
     const title = document.createElement('span');
-    title.textContent = 'Doubt Bot';
-    const close = btn('Close');
-    head.append(title, close);
+    title.className = 'title';
+    title.append(document.createElement('i'), 'Doubt Bot');
+    const openPanel = btn('⇲', 'ghost');
+    openPanel.title = 'Continue in side panel';
+    openPanel.setAttribute('aria-label', 'Open side panel');
+    const close = btn('✕', 'ghost');
+    close.title = 'Close (Esc)';
+    close.setAttribute('aria-label', 'Close');
+    head.append(title, openPanel, close);
+    head.title = 'Drag to move · double-click to snap back';
     const hint = document.createElement('p');
     hint.className = 'hint';
     hint.setAttribute('role', 'status');
@@ -32,31 +68,51 @@
     input.placeholder = 'What do you want to understand?';
     input.setAttribute('aria-label', 'Question about selected text');
     const source = document.createElement('p');
-    source.className = 'hint';
-    source.style.cssText = 'border-left:3px solid #c99a27;padding-left:8px;max-height:60px;overflow:auto;white-space:pre-wrap';
+    source.className = 'quote';
+    source.title = 'Selected text (click to expand)';
+    source.addEventListener('click', () => { source.dataset.open = String(source.dataset.open !== 'true'); });
     const threadView = document.createElement('div');
+    threadView.className = 'thread';
     threadView.setAttribute('aria-live', 'polite');
-    threadView.style.cssText = 'max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere';
+    const typing = document.createElement('div');
+    typing.className = 'typing';
+    typing.hidden = true;
+    typing.setAttribute('aria-label', 'Waiting for answer');
+    typing.append(document.createElement('span'), document.createElement('span'), document.createElement('span'));
     const branch = document.createElement('select');
     branch.setAttribute('aria-label', 'Conversation branch');
-    branch.style.maxWidth = '100%';
     const provider = document.createElement('select');
+    provider.setAttribute('aria-label', 'Provider');
     for (const value of ['mock', 'gemini']) {
         const o = document.createElement('option');
         o.value = value;
         o.textContent = value === 'mock' ? 'Mock' : 'Gemini';
         provider.append(o);
     }
-    const preview = document.createElement('pre');
+    const preview = document.createElement('div');
+    preview.className = 'review';
     preview.hidden = true;
-    preview.style.cssText = 'max-height:160px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere';
     const review = btn('Review', 'primary'), confirmSend = btn('Confirm & send', 'primary');
     confirmSend.hidden = true;
     const foot = document.createElement('div');
     foot.className = 'foot';
-    const send = btn('Continue in side panel');
-    foot.append(send, review, confirmSend);
-    pop.append(head, source, hint, branch, threadView, provider, input, preview, foot);
+    const send = btn('Continue in side panel', 'ghost');
+    const keys = document.createElement('span');
+    keys.className = 'keys';
+    keys.textContent = 'Ctrl+Enter';
+    const spacer = document.createElement('span');
+    spacer.className = 'spacer';
+    foot.append(send, spacer, keys, review, confirmSend);
+    const body = document.createElement('div');
+    body.className = 'body';
+    body.append(source, threadView, typing, hint);
+    const settingsRow = document.createElement('div');
+    settingsRow.className = 'row';
+    settingsRow.append(branch, provider);
+    const composer = document.createElement('div');
+    composer.className = 'composer';
+    composer.append(settingsRow, input, preview, foot);
+    pop.append(head, body, composer);
     shadow.append(style, bar, pop);
     document.documentElement.append(host);
     let range = null, anchorRect = null, timer = null, parent = null, reviewId = null, epoch = 0, busy = false, records = [], expectedText = '', hoverTimer = null, hovered = null, suppressed = null;
@@ -64,21 +120,41 @@
         throw Error(r?.error || 'Extension request failed.'); return r; };
     function restore() { if (!range || !range.startContainer.isConnected || !range.endContainer.isConnected || range.toString().trim() !== expectedText)
         throw Error('Selection changed. Select text again.'); const s = getSelection(); s.removeAllRanges(); s.addRange(range); }
-    function setBusy(v) { busy = v; for (const el of [input, provider, branch, review, confirmSend, send])
+    function renderReview(b) {
+        const c = b?.context || {}, who = b?.provider || provider.value;
+        preview.replaceChildren();
+        const head = document.createElement('strong');
+        head.textContent = 'This will be sent to ' + (who === 'gemini' ? 'Gemini' : who === 'mock' ? 'Mock (offline, nothing leaves your PC)' : 'the provider') + ':';
+        const list = document.createElement('ul');
+        const item = t => { const li = document.createElement('li'); li.textContent = t; list.append(li); };
+        item('Your question (' + (c.question || '').length + ' characters)');
+        if (c.anchor?.text) item('The selected text (' + c.anchor.text.length + ' characters)');
+        if (c.nearby?.length) item(c.nearby.length + ' nearby block' + (c.nearby.length > 1 ? 's' : ''));
+        item((c.history?.length || 0) + ' earlier turn' + (c.history?.length === 1 ? '' : 's') + ' of this conversation');
+        const raw = document.createElement('details');
+        const sum = document.createElement('summary');
+        sum.textContent = 'Show exact request';
+        const pre = document.createElement('pre');
+        pre.textContent = JSON.stringify(b, null, 2);
+        raw.append(sum, pre);
+        preview.append(head, list, raw);
+    }
+    function setBusy(v) { busy = v; for (const el of [input, provider, branch, review, confirmSend, send, openPanel])
         el.disabled = v; }
     function invalidate() { reviewId = null; preview.hidden = true; confirmSend.hidden = true; review.hidden = false; }
     function renderThread(r) { parent = r.parent; threadView.replaceChildren(); for (const n of r.thread || []) {
-        const q = document.createElement('p');
-        q.textContent = 'You: ' + n.question;
-        q.style.fontWeight = '600';
-        const a = document.createElement('p');
+        const q = document.createElement('div');
+        q.className = 'q';
+        q.textContent = n.question;
+        const a = document.createElement('div');
+        a.className = 'a';
         a.textContent = n.answer;
         threadView.append(q, a);
-    } threadView.scrollTop = threadView.scrollHeight; }
-    function options(r) { branch.replaceChildren(); const root = document.createElement('option'); root.value = ''; root.textContent = 'New root question'; branch.append(root); for (const n of r.options || []) {
+    } body.scrollTop = body.scrollHeight; }
+    function options(r) { branch.replaceChildren(); const root = document.createElement('option'); root.value = ''; root.textContent = 'New question on this text'; branch.append(root); for (const n of r.options || []) {
         const o = document.createElement('option');
         o.value = n.id;
-        o.textContent = n.question.slice(0, 90);
+        o.textContent = '↳ ' + n.question.slice(0, 80);
         branch.append(o);
     } branch.value = r.parent || ''; }
     function locate(a) { let el; try {
@@ -134,11 +210,11 @@
         if (e !== epoch)
             return;
         reviewId = r.reviewId;
-        preview.textContent = JSON.stringify(r.body, null, 2);
+        renderReview(r.body);
         preview.hidden = false;
         review.hidden = true;
         confirmSend.hidden = false;
-        hint.textContent = 'Review the exact request before sending.';
+        hint.textContent = 'Check what will be sent, then confirm.';
         position(pop);
     }
     catch (err) {
@@ -149,7 +225,7 @@
         setBusy(false);
     } }
     async function submit() { if (busy || !reviewId)
-        return; const e = epoch, id = reviewId; invalidate(); setBusy(true); hint.textContent = 'Waiting for answer…'; try {
+        return; const e = epoch, id = reviewId; invalidate(); setBusy(true); hint.textContent = 'Waiting for answer…'; typing.hidden = false; body.scrollTop = body.scrollHeight; try {
         const r = await rpc('db-confirm', { reviewId: id });
         await refreshAnchors();
         if (e !== epoch)
@@ -165,6 +241,7 @@
             hint.textContent = err.message;
     }
     finally {
+        typing.hidden = true;
         setBusy(false);
     } }
     branch.addEventListener('change', async () => { invalidate(); if (busy)
@@ -199,7 +276,14 @@
     refreshAnchors();
     const hide = () => { epoch++; clearTimeout(timer); if (range && getSelection()?.toString().trim() === expectedText)
         getSelection().removeAllRanges(); suppressed = hovered; clearTimeout(hoverTimer); invalidate(); bar.hidden = true; pop.hidden = true; range = null; anchorRect = null; parent = null; };
-    function position(el) { if (!anchorRect)
+    // A dragged popup stays where the user put it (clamped to the viewport) until double-clicked.
+    let docked = null;
+    function position(el) { if (el === pop && docked) {
+        const w = pop.offsetWidth, h = pop.offsetHeight;
+        pop.style.left = Math.max(8, Math.min(docked.x, innerWidth - w - 8)) + 'px';
+        pop.style.top = Math.max(8, Math.min(docked.y, innerHeight - Math.min(h, 120) - 8)) + 'px';
+        return;
+    } if (!anchorRect)
         return; const w = el.offsetWidth, h = el.offsetHeight; el.style.left = Math.max(8, Math.min(anchorRect.left, innerWidth - w - 8)) + 'px'; const below = anchorRect.bottom + 8; el.style.top = Math.max(8, Math.min(below + h <= innerHeight ? below : anchorRect.top - h - 8, innerHeight - h - 8)) + 'px'; }
     function inspect() {
         if (!pop.hidden)
@@ -267,9 +351,28 @@
     expand.addEventListener('click', () => handoff(''));
     send.addEventListener('click', () => handoff(input.value.trim()));
     close.addEventListener('click', hide);
+    openPanel.addEventListener('click', () => handoff(input.value.trim()));
+    head.addEventListener('pointerdown', e => {
+        if (e.button !== 0 || e.target.closest('button'))
+            return;
+        e.preventDefault();
+        const start = pop.getBoundingClientRect(), dx = e.clientX - start.left, dy = e.clientY - start.top;
+        head.setPointerCapture(e.pointerId);
+        const move = m => { docked = { x: m.clientX - dx, y: m.clientY - dy }; position(pop); };
+        const up = () => { head.removeEventListener('pointermove', move); head.removeEventListener('pointerup', up); head.removeEventListener('pointercancel', up); };
+        head.addEventListener('pointermove', move);
+        head.addEventListener('pointerup', up);
+        head.addEventListener('pointercancel', up);
+    });
+    head.addEventListener('dblclick', e => { if (e.target.closest('button'))
+        return; docked = null; if (range)
+        anchorRect = range.getBoundingClientRect(); position(pop); });
     input.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
-        reviewQuestion();
+        if (!confirmSend.hidden)
+            submit();
+        else
+            reviewQuestion();
     } });
     document.addEventListener('selectionchange', schedule);
     document.addEventListener('pointerup', e => { if (!e.composedPath().includes(host))

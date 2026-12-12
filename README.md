@@ -62,8 +62,17 @@ without extra setup; use a distribution package or the vendor build.
 Open a webpage and click the DoubtBot extension icon to capture
 its content. Enter a question and select an anchor.
 
-Use the conversation graph to revisit previous questions or
-create alternative branches.
+Or select text on the page and press **Ask**: a popup opens next to
+the text. Drag its header to move it (double-click to snap back),
+drag its corner to resize, and press Ctrl+Enter to review and again
+to send. The popup shows exactly what will be sent before anything
+leaves your computer.
+
+The side panel shows every conversation on the page as a compact
+map: one row per question, branches drawn as coloured lanes. Search
+questions and answers, fold conversations, hover a row to preview
+its answer, and use the arrow keys to move (Left = parent,
+Enter = open). Asking with a question selected branches from it.
 
 Select Mock to test without an API key.
 
@@ -113,6 +122,13 @@ On Windows, use a virtual environment in the project folder:
 
     py -3 -m venv .venv
     .venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v
+
+UI tests drive the popup and side panel in a real Chromium with
+mocked extension APIs (optional, needs `pip install playwright`;
+pass a folder to save screenshots):
+
+    CHROMIUM_PATH=/path/to/chrome python3 tests/browser_selection.py
+    CHROMIUM_PATH=/path/to/chrome python3 tests/browser_panel.py shots/
 
 ## Release
 

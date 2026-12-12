@@ -1,0 +1,106 @@
+"""Side-panel conversation map test with simulated Chrome APIs (no provider requests).
+
+Run: CHROMIUM_PATH=/path/to/chrome python tests/browser_panel.py [screenshot_dir]
+"""
+from pathlib import Path
+import functools, http.server, os, sys, threading
+from playwright.sync_api import sync_playwright
+
+ext = Path(__file__).resolve().parents[1] / 'extension'
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+handler = functools.partial(Quiet, directory=str(ext))
+server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+shots = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+
+# Two conversations: a branching one (r1) and a short one (r2), plus enough nodes to fold.
+MOCK = r'''
+(() => {
+  const t = i => new Date(Date.now() - (40 - i) * 3600e3).toISOString();
+  const anchor = {kind: 'p', text: 'Residual connections add the input to the output.', selector: '#x'};
+  const mk = (id, parent, i, q) => ({id, parent, question: q, answer: 'Answer to: ' + q + '. ' + 'Detail. '.repeat(20), anchor, provider: 'mock', created: t(i)});
+  const list = [
+    mk('r1', null, 1, 'Why do residual connections help optimisation?'),
+    mk('a', 'r1', 2, 'What is the gradient through the skip path?'),
+    mk('b', 'a', 3, 'Does this hold with layer norm before the block?'),
+    mk('c', 'r1', 4, 'How does this relate to ODEs (neural ODE view)?'),
+    mk('d', 'c', 5, 'What step size does one block correspond to?'),
+    mk('e', 'r1', 6, 'Compare with highway networks'),
+    mk('f', 'a', 7, 'What about vanishing gradients at depth 1000?'),
+    mk('r2', null, 8, 'What is batch norm doing here?'),
+    mk('g', 'r2', 9, 'Is it the same at inference time?'),
+    mk('r3', null, 10, 'Who introduced ResNets?'),
+    mk('h', 'r3', 11, 'Which year and venue?'),
+    mk('i', 'h', 12, 'What was the ImageNet top-5 error?'),
+    mk('j', 'c', 13, 'Is the Euler discretisation exact?'),
+  ];
+  const tree = {nodes: Object.fromEntries(list.map(n => [n.id, n])), parent: null, revision: 'r'};
+  const store = area => ({
+    get: async k => { if (k === null) return {}; const keys = Array.isArray(k) ? k : [k]; const o = {};
+      for (const key of keys) if (area === 'local' && String(key).startsWith('qa:') && !key.includes('unsaved')) o[key] = tree; return o; },
+    set: async () => {}, remove: async () => {}
+  });
+  const ev = () => ({addListener() {}});
+  window.chrome = {
+    storage: {session: store('session'), local: store('local'), onChanged: ev()},
+    tabs: {query: async () => [{id: 1, url: 'https://example.org/resnet', title: 'ResNet'}], onActivated: ev(), onUpdated: ev()},
+    runtime: {sendNativeMessage: async () => ({ok: true}), sendMessage: async () => ({ok: true}), onMessage: ev()},
+    permissions: {request: async () => true}
+  };
+})();
+'''
+
+with sync_playwright() as p:
+    browser = p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH', '/usr/bin/chromium'), args=['--no-sandbox'])
+    for scheme in ['light', 'dark']:
+        page = browser.new_page(viewport={'width': 400, 'height': 760}, color_scheme=scheme)
+        errors = []
+        page.on('pageerror', lambda e: errors.append(str(e)))
+        page.add_init_script(MOCK)
+        page.goto(f'http://127.0.0.1:{server.server_port}/panel.html')
+        tree = page.get_by_role('tree', name='Conversation map')
+        tree.wait_for()
+        rows = page.get_by_role('treeitem')
+        # 13 nodes > 12, so each multi-question conversation starts folded: 3 root rows.
+        assert rows.count() == 3, rows.count()
+        assert page.locator('.graph-badge').all_inner_texts() == ['+7', '+2', '+1'], page.locator('.graph-badge').all_inner_texts()
+        # Newest activity first: r1 has the most recent follow-up (j).
+        assert rows.nth(0).get_attribute('aria-label') == 'Why do residual connections help optimisation?'
+        if shots: page.screenshot(path=str(shots / f'home-folded-{scheme}.png'))
+        page.get_by_role('button', name='Expand all').click()
+        assert rows.count() == 13
+        if shots: page.screenshot(path=str(shots / f'home-expanded-{scheme}.png'))
+        # Lanes: the branching conversation needs more than one lane, and stays compact.
+        width = page.evaluate("document.querySelector('.graph-lanes').getAttribute('width')")
+        assert 20 < int(width) <= 112, width
+        # Search narrows to matches + ancestors.
+        page.get_by_role('searchbox', name='Search conversations').fill('euler')
+        assert rows.count() == 3, rows.count()  # r1 -> c -> j
+        assert page.locator('[data-match="true"]').count() == 1
+        page.keyboard.press('Enter')
+        page.locator('#thread').get_by_text('Is the Euler discretisation exact?', exact=True).wait_for()
+        assert page.locator('[aria-selected="true"]').get_attribute('aria-label') == 'Is the Euler discretisation exact?'
+        page.get_by_role('searchbox', name='Search conversations').fill('')
+        if shots: page.screenshot(path=str(shots / f'thread-{scheme}.png'))
+        # Keyboard: Left goes to parent, Enter opens it.
+        page.locator('[aria-selected="true"]').focus()
+        page.keyboard.press('ArrowLeft')
+        page.keyboard.press('Enter')
+        assert page.locator('[aria-selected="true"]').get_attribute('aria-label').startswith('How does this relate to ODEs')
+        # Hover preview shows the answer.
+        rows.filter(has_text='highway').hover()
+        page.locator('.graph-preview').get_by_text('Answer to: Compare with highway networks', exact=False).wait_for()
+        if shots: page.screenshot(path=str(shots / f'preview-{scheme}.png'))
+        # Collapse via the fold button hides descendants and shows a count.
+        page.mouse.move(5, 5)
+        page.locator('[data-id="r3"] .graph-toggle').click()
+        assert page.locator('[data-id="r3"] .graph-badge').inner_text() == '+2'
+        # Home returns to the whole map.
+        page.get_by_role('button', name='Main menu').click()
+        assert page.locator('[aria-selected="true"]').count() == 0
+        assert not errors, errors
+        page.close()
+    browser.close()
+server.shutdown()
+print('browser_panel: ok')

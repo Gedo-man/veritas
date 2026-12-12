@@ -36,13 +36,21 @@
 
     <main>
         <section>
-            <h2 id="libraryHeading">Previous branches</h2>
-            <details id="branchGraph" hidden>
-                <summary id="graphTitle">Branch graph</summary>
-                <div id="tree"></div>
-                <div id="graphPreview" hidden></div>
+            <details id="graphPanel" open hidden>
+                <summary><span id="graphTitle">Conversations</span></summary>
+                <div class="graph-tools">
+                    <input id="graphSearch" type="search" placeholder="Search questions and answers" aria-label="Search conversations">
+                    <button id="graphCollapseAll" class="icon-button" title="Collapse all" aria-label="Collapse all">&#8863;</button>
+                    <button id="graphExpandAll" class="icon-button" title="Expand all" aria-label="Expand all">&#8862;</button>
+                </div>
+                <div id="tree" role="tree" aria-label="Conversation map"></div>
+                <p id="graphNoMatch" class="graph-note" hidden>No question or answer matches.</p>
+                <p class="graph-note graph-keys">Click to open · arrows to move · &#9656; to fold</p>
             </details>
-            <div id="conversationList"></div>
+            <div id="emptyState" class="empty-state" hidden>
+                <strong>No conversations on this page yet</strong>
+                <p>Select text on the page and press <em>Ask</em>, or press <em>Capture</em> and type a question below.</p>
+            </div>
             <div id="thread"></div>
             <div class="question-composer">
                 <textarea id="question" maxlength="2000" rows="4" placeholder="Start a new conversation branch..." aria-label="Question"></textarea>

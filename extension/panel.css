@@ -1,7 +1,7 @@
 /* Base layout */
 :root { color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; }
 body { margin: 0; padding: 16px; max-width: 800px; }
-h1 { font-size: 17px; margin: 0; }
+h1 { font-size: 17px; margin: 0; white-space: nowrap; }
 h2 { font-size: 16px; margin: 0 0 8px; }
 section, details { border-top: 1px solid #8886; padding: 12px 0; }
 label { display: block; margin: 8px 0; }
@@ -11,8 +11,8 @@ button:disabled { opacity: .5; cursor: default; }
 [hidden] { display: none !important; }
 
 /* Header and workspace navigation */
-header { display: flex; align-items: center; justify-content: space-between; gap: 5px; flex-wrap: wrap; }
-#blockCount { font-size: 10px; opacity: .65; margin-left: auto; white-space: nowrap; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 5px; }
+#blockCount { font-size: 10px; opacity: .65; margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 #capture { background: #8881; border: 1px solid #8883; border-radius: 6px; color: CanvasText; opacity: .7; font-size: 11px; }
 #capture:hover { opacity: 1; background: #8883; }
 header #page { display: block; margin: 0 0 0 8px; }
@@ -44,15 +44,46 @@ header #page { display: block; margin: 0 0 0 8px; }
 .question-reference { border-left: 3px solid #8888; padding-left: 9px; margin-bottom: 8px; font-size: 11px; opacity: .7; cursor: help; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 #anchorTooltip { position: fixed; box-sizing: border-box; left: 12px; right: 12px; z-index: 9999; padding: 14px; background: Canvas; color: CanvasText; border: 1px solid #8885; border-radius: 10px; box-shadow: 0 6px 24px #0003; font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; }
 
-/* Branch graph */
-#branchGraph { position: relative; }
-#tree { max-height: 350px; overflow: auto; }
+/* Conversation map */
+#graphPanel { border-top: none; padding: 4px 0 8px; }
+#graphPanel > summary { cursor: pointer; font-size: 12px; font-weight: 600; opacity: .75; padding: 4px 0; list-style-position: inside; }
+#graphPanel > summary:hover { opacity: 1; }
+.graph-tools { display: flex; gap: 4px; align-items: center; margin: 4px 0 6px; }
+#graphSearch { flex: 1; min-width: 0; font: inherit; font-size: 12px; padding: 5px 9px; border: 1px solid #8885; border-radius: 7px; background: transparent; color: CanvasText; }
+#graphSearch:focus { outline: 2px solid #2563eb; outline-offset: -1px; }
+.icon-button { width: 28px; height: 28px; margin: 0; padding: 0; border: 1px solid #8884; border-radius: 7px; background: transparent; color: CanvasText; font-size: 15px; line-height: 1; opacity: .7; }
+.icon-button:hover { opacity: 1; background: #8882; }
+#tree { position: relative; overflow-y: auto; overflow-x: hidden; border-radius: 8px; overscroll-behavior: contain; }
+#graphPanel[data-mode="home"] #tree { max-height: 62vh; }
+#graphPanel[data-mode="thread"] #tree { max-height: 30vh; resize: vertical; min-height: 64px; }
 .graph-canvas { position: relative; }
-.graph-edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-#tree .graph-node { position: absolute; transform: translate(-50%, -50%); display: block; width: 120px; max-width: 100%; height: 36px; margin: 0; padding: 6px; border: 1px solid #888; border-radius: 8px; background: Canvas; color: CanvasText; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; font-size: 11px; }
-#tree .graph-node[data-active="true"] { border-color: #22c55e; background: color-mix(in srgb, Canvas 85%, #22c55e); }
-#tree .graph-node[aria-current="true"] { font-weight: bold; border: 3px solid #22c55e; }
-#graphPreview { position: absolute; top: 100%; left: 0; right: 0; z-index: 150; padding: 12px; border: 1px solid #8886; border-radius: 10px; background: color-mix(in srgb, Canvas 92%, transparent); backdrop-filter: blur(12px); box-shadow: 0 6px 24px #0003; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; font-size: 12px; }
+.graph-lanes { position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; overflow: visible; }
+.graph-lanes path { fill: none; stroke-width: 2; opacity: .45; stroke-linecap: round; }
+.graph-lanes path[data-active="true"] { opacity: 1; stroke-width: 2.6; }
+.graph-lanes circle { stroke: Canvas; stroke-width: 2; }
+.graph-lanes circle[data-active="false"] { opacity: .75; }
+.graph-lanes circle[data-current="true"] { stroke: CanvasText; stroke-width: 2; }
+.graph-row { position: absolute; left: 0; right: 0; height: 32px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding-right: 4px; border-radius: 7px; cursor: pointer; font-size: 12.5px; outline: none; }
+.graph-row:hover { background: #8881; }
+.graph-row:focus-visible { box-shadow: inset 0 0 0 2px #2563eb; }
+.graph-row[aria-selected="true"] { background: color-mix(in srgb, Canvas 86%, #2563eb); font-weight: 600; }
+.graph-row[data-active="true"]:not([aria-selected="true"]) { background: color-mix(in srgb, Canvas 94%, #2563eb); }
+.graph-row[data-dim="true"] { opacity: .5; }
+.graph-row[data-dim="true"]:hover, .graph-row[data-dim="true"]:focus-visible { opacity: 1; }
+.graph-row[data-match="true"] .graph-label { text-decoration: underline 2px #eab308; text-underline-offset: 3px; }
+.graph-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.graph-badge { flex-shrink: 0; font-size: 10px; padding: 1px 6px; border-radius: 9px; background: #8883; }
+.graph-time { flex-shrink: 0; font-size: 10px; opacity: .55; min-width: 22px; text-align: right; }
+.graph-toggle { flex-shrink: 0; width: 22px; height: 22px; margin: 0; padding: 0; border: none; border-radius: 5px; background: transparent; color: CanvasText; opacity: .6; font-size: 11px; }
+.graph-toggle:hover { opacity: 1; background: #8883; }
+.graph-note { margin: 6px 2px 0; font-size: 11px; opacity: .55; }
+.graph-keys { font-size: 10px; opacity: .4; }
+.graph-preview { position: fixed; left: 12px; right: 12px; z-index: 300; max-width: 560px; padding: 10px 12px; border: 1px solid #8885; border-radius: 10px; background: color-mix(in srgb, Canvas 94%, transparent); backdrop-filter: blur(12px); box-shadow: 0 6px 24px #0003; font-size: 12px; pointer-events: none; overflow-wrap: anywhere; }
+.graph-preview strong { display: block; margin-bottom: 4px; }
+.graph-preview p { margin: 0 0 6px; white-space: pre-wrap; opacity: .85; max-height: 160px; overflow: hidden; }
+.graph-preview small { opacity: .6; }
+.empty-state { margin: 28px 8px; text-align: center; opacity: .75; }
+.empty-state p { font-size: 12px; }
 
 /* Composer and status */
 .question-composer { position: sticky; bottom: 0; margin-top: 12px; background: Canvas; padding: 10px 0; border-top: 1px solid #8884; }

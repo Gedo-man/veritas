@@ -1,4 +1,4 @@
-// A small stand-in for a chat page: only the DOM calls chat-reader.js uses.
+// A small stand-in for a web page: only the DOM calls chat-reader.js and capture.js use.
 export class El {
     constructor(localName, attrs = {}, ...children) {
         Object.assign(this, {nodeType: 1, localName, attrs, clientHeight: 0, scrollHeight: 0, parentElement: null});
@@ -14,7 +14,10 @@ export class El {
     matches(selector) {
         return selector.split(',').some(s => {
             s = s.trim();
-            const attr = s.match(/^\[([\w-]+)(?:="(.*)")?\]$/);
+            if (s === '*') return true;
+            const tagged = s.match(/^([a-z]+)(\[.*\])$/);
+            if (tagged) return tagged[1] === this.localName && this.matches(tagged[2]);
+            const attr = s.match(/^\[([\w-]+)(?:="?([^"]*)"?)?\]$/);
             if (attr) return attr[1] in this.attrs && (attr[2] === undefined || this.attrs[attr[1]] === attr[2]);
             if (s[0] === '.') return (this.attrs.class || '').split(' ').includes(s.slice(1));
             return s === this.localName;
@@ -60,4 +63,21 @@ export function setLongChat(count, onScroll = () => {}) {
     draw();
     setPage(area);
     return area;
+}
+
+// An article page for capture.js. Display comes from the `display` attribute or the tag name.
+const INLINE = ['a', 'span', 'em', 'strong', 'b', 'i', 'code', 'math', 'mi', 'br'];
+export function setArticle(...children) {
+    setPage(...children);
+    Object.assign(globalThis.document, {title: 'Article'});
+    globalThis.location = {href: 'https://study.example/article'};
+    globalThis.NodeFilter = {SHOW_TEXT: 4};
+    globalThis.getSelection = () => null;
+    globalThis.getComputedStyle = e => ({display: e.attrs.display || (INLINE.includes(e.localName) ? 'inline' : 'block'), visibility: 'visible', opacity: '1'});
+    globalThis.document.createTreeWalker = root => {
+        const texts = [];
+        const collect = e => e.childNodes.forEach(n => n.nodeType === 3 ? texts.push(Object.assign(n, {parentElement: e})) : collect(n));
+        collect(root);
+        return {nextNode: () => texts.shift() || null};
+    };
 }

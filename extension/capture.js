@@ -16,12 +16,16 @@ export function capturePage(guardOnly = false) {
     known.set(el, good);
     return good;
   };
-  const read = el => {
-    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const squash = s => s.replace(/\s+/g,' ').trim();
+  const media='svg,video,audio,canvas,object,iframe';  // their inner text is only a fallback or a label
+  const visible = node => {  // visible text with its original spaces
+    if(node.nodeType===3) return node.nodeValue;
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
     const parts=[]; let n;
-    while ((n=walker.nextNode())) if(ok(n.parentElement)) parts.push(n.nodeValue);
-    return el.closest('pre') ? parts.join('').trim() : parts.join('').replace(/\s+/g,' ').trim();
+    while ((n=walker.nextNode())) if(ok(n.parentElement) && !n.parentElement.closest(media)) parts.push(n.nodeValue);
+    return parts.join('');
   };
+  const read = el => el.closest('pre') ? visible(el).trim() : squash(visible(el));
   const selector = el => {
     const path=[];
     for(let p=el;p && p!==document.body;p=p.parentElement) {
@@ -30,7 +34,6 @@ export function capturePage(guardOnly = false) {
     }
     return 'body'+(path.length?' > '+path.join(' > '):'');
   };
-  const root=document.querySelector('main,[role=main],article') || document.body;
   const tags='h1,h2,h3,h4,h5,h6,p,pre,code,li,blockquote,td,th,dt,dd,figcaption,math';
   const sel=getSelection(); let selected='', selectedElement=null;
   if(sel && !sel.isCollapsed && sel.rangeCount===1) {
@@ -42,13 +45,68 @@ export function capturePage(guardOnly = false) {
     if(secret.test(selected)) throw new Error('Selection resembles a secret.');
     selected=selected.slice(0,4000); selectedElement=el.closest(tags)||el;
   }
+  // Read the page once, in order. A tagged element is one block. Text placed straight in a plain
+  // container (div, section...) is loose: each run of it, up to a block or a double <br>, is one 'p' block.
+  const found=[];
+  const isInline = el => /^(inline|contents)/.test(getComputedStyle(el).display);
+  const flows = el => isInline(el) && (!el.matches(tags) || el.matches('code,math'))
+    && [...el.querySelectorAll('*')].every(x=>x.closest('math,mjx-container') || (x.localName!=='br' && (isInline(x) || !ok(x))));
+  const linkText = node => node.nodeType===3 ? 0 : node.localName==='a' ? visible(node).length
+    : [...node.querySelectorAll('a')].reduce((sum,a)=>sum+visible(a).length,0);
+  const visit = el => {
+    if(!ok(el) || el.matches('.textLayer,'+media)) return;
+    if(el.matches(tags)) { found.push({el,kind:el.localName,text:read(el),links:0}); return; }
+    let run=[], breaks=0;
+    const flush = () => {
+      const nodes=run.filter(n=>visible(n).trim()), text=squash(run.map(visible).join(''));
+      if(nodes.length===1 && nodes[0].nodeType===1 && nodes[0].matches(tags)) visit(nodes[0]);
+      else if(text) found.push({el,kind:'p',text,links:nodes.reduce((sum,n)=>sum+linkText(n),0),loose:true});
+      run=[]; breaks=0;
+    };
+    for(const n of el.childNodes) {
+      if(n.nodeType===3) { if(n.nodeValue.trim()) breaks=0; run.push(n); }
+      else if(n.nodeType!==1 || !ok(n)) continue;
+      else if(n.localName==='br') { run.push({nodeType:3,nodeValue:' '}); if(++breaks===2) flush(); }
+      else if(flows(n)) { breaks=0; run.push(n); }
+      else { flush(); visit(n); }
+    }
+    flush();
+  };
+  visit(document.body);
+  // Find the article: count the real sentences (long text that is not links) inside every element.
+  const prose=new Map(), titles=new Map();
+  const add = (map,el,n) => { for(let p=el;p;p=p.parentElement) map.set(p,(map.get(p)||0)+n); };
+  for(const b of found) {
+    if(b.text.length-b.links>=80) add(prose,b.el,b.text.length-b.links);
+    if(b.kind==='h1') add(titles,b.el,1);
+  }
+  const has = (map,el) => map.get(el)||0, all=has(prose,document.body);
+  let root=[...document.querySelectorAll('main,[role=main],article')].find(el=>has(prose,el)>=all/2);
+  if(!root) {  // not marked: go down while one child still holds nearly all the text and every main title
+    root=document.body;
+    for(let next=root;next;) {
+      root=next;
+      next=all && [...root.children].find(c=>has(prose,c)>=all*.9 && has(titles,c)===has(titles,root));
+    }
+  }
+  const size=2500;
   let heading='', total=0, truncated=false; const blocks=[];
-  for(const el of root.querySelectorAll(tags)) {
-    if(!ok(el) || el.parentElement?.closest(tags) || el.closest('.textLayer')) continue;
-    const text=read(el).slice(0,2500); if(!text || secret.test(text)) continue;
-    if(/^H[1-6]$/.test(el.tagName)) heading=text.slice(0,300);
-    if(total+text.length>600000 || blocks.length>=5000) { truncated=true; break; }
-    blocks.push({id:'b'+blocks.length,kind:el.tagName.toLowerCase(),heading,text,selector:selector(el)});total+=text.length;
+  for(const b of found) {
+    if(!root.contains(b.el)) continue;
+    if(b.loose && (b.links>b.text.length/2 || (root===document.body && b.text.length<40))) continue;  // menus, labels
+    if(!b.text || secret.test(b.loose ? b.text : b.text.slice(0,size))) continue;
+    const parts=[];
+    for(let rest=b.text;rest;) {  // loose text can hold a whole article: split it instead of cutting it off
+      const cut=b.loose && rest.length>size ? rest.lastIndexOf(' ',size) : size;
+      parts.push(rest.slice(0,cut>0?cut:size));
+      rest=b.loose ? rest.slice(cut>0?cut:size).trim() : '';
+    }
+    if(/^h[1-6]$/.test(b.kind)) heading=parts[0].slice(0,300);
+    for(const text of parts) {
+      if(total+text.length>600000 || blocks.length>=5000) { truncated=true; break; }
+      blocks.push({id:'b'+blocks.length,kind:b.kind,heading,text,selector:selector(b.el)});total+=text.length;
+    }
+    if(truncated) break;
   }
   // PDFs drawn inside a page (PDF.js): the text is loose positioned spans, not paragraphs.
   // Collect them in the form pdf-blocks.js expects; worker.js builds the paragraphs.

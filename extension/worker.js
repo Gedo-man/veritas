@@ -16,7 +16,7 @@ function withPdfText(s){if(!s?.pdfPages)return s;const {pdfPages,...rest}=s;cons
 // Without them the injection fails quietly and the page is captured like any other.
 const chatTabs=new Set();   // tabs whose page the personal chat reader reads
 async function addChat(s,id,fullChat,previous){const [r]=await chrome.scripting.executeScript({target:{tabId:id},files:['personal/chat-reader.js']}).catch(()=>[]);const site=r?.result;if(!site){chatTabs.delete(id);return s;}chatTabs.add(id);if(fullChat)await chrome.scripting.executeScript({target:{tabId:id},files:['personal/chat-scroll.js']}).catch(()=>{});const [c]=await chrome.scripting.executeScript({target:{tabId:id},func:readChat,args:[site,fullChat]});return withChat(s,c.result,previous);}
-const readChat=(site,full)=>globalThis.__doubtBotReadChat(site,full);   // runs in the page, after personal/chat-reader.js
+const readChat=(site,full)=>globalThis.__veritasReadChat(site,full);   // runs in the page, after personal/chat-reader.js
 async function capture(id,{draft,activate=false,incognito=false,resume,fullChat=false}={}){
  const key='capture:'+id,request=crypto.randomUUID(),old=(await session.get(key))[key];if(fullChat)readingChat.set(id,request);
  const current=async()=> (await session.get(key))[key]?.request===request;
@@ -90,7 +90,7 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
  }
 
  if(sender.id!==chrome.runtime.id||!sender.tab?.id||sender.frameId!==0||sender.tab.incognito)return;
- if(msg?.type==='doubtbot-selection'){
+ if(msg?.type==='veritas-selection'){
  if(typeof msg.draft!=='string'||msg.draft.length>2000){reply({ok:false,error:'Invalid question.'});return;}
  const opened=chrome.sidePanel.open({tabId:sender.tab.id}).then(()=>null,e=>String(e.message||e));
  (async()=>{await tabState(sender);const result=await capture(sender.tab.id,{draft:msg.draft,resume:typeof msg.parent==='string'?msg.parent:null});const error=await opened;return result.ok&&error?{ok:false,error:'Panel could not open automatically. Click the extension icon.'}:result;})().then(reply,e=>reply({ok:false,error:String(e.message||e)}));return true;

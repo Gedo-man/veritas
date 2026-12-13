@@ -20,7 +20,7 @@ with sync_playwright() as p:
         if(msg.type==='db-resume'||msg.type==='db-branch'){const parent=msg.type==='db-branch'?msg.parent:matches.at(-1)?.id||null;return {ok:true,parent,thread:path(parent),options};}
         if(msg.type==='db-review'){pending={...msg,text};return {ok:true,reviewId:'review',body:{context:{question:msg.question,anchor:{text},history:path(msg.parent)}}};}
         if(msg.type==='db-confirm'){const n={id:String(nodes.length+1),parent:pending.parent,question:pending.question,answer:'Mock answer: '+pending.question,text:pending.text};nodes.push(n);return {ok:true,parent:n.id,thread:path(n.id),options:nodes.filter(x=>x.text===n.text)};}
-        if(msg.type==='doubtbot-selection'){window.sent={...msg,selected:text};return {ok:true};}
+        if(msg.type==='veritas-selection'){window.sent={...msg,selected:text};return {ok:true};}
         return {ok:false,error:'Unknown test action'};
       }}};
     }''')
@@ -42,7 +42,7 @@ with sync_playwright() as p:
     assert page.get_by_text('Mock answer: How?',exact=True).is_visible()
     assert page.evaluate("calls.filter(x=>x==='db-confirm').length")==2
     page.get_by_role('combobox',name='Conversation branch').select_option(label='↳ Why?');page.get_by_text('Mock answer: How?',exact=True).wait_for(state='hidden');submit('Alternative?')
-    page.get_by_role('button',name='Continue in side panel').click();page.wait_for_function('window.sent !== undefined');assert page.evaluate('window.sent')=={'type':'doubtbot-selection','draft':'','parent':'3','selected':'A residual connection preserves the input.'}
+    page.get_by_role('button',name='Continue in side panel').click();page.wait_for_function('window.sent !== undefined');assert page.evaluate('window.sent')=={'type':'veritas-selection','draft':'','parent':'3','selected':'A residual connection preserves the input.'}
     select('#excluded');page.wait_for_timeout(200);assert not ask.is_visible()
     select('#other');ask.wait_for(state='visible');ask.click();page.get_by_text('Ask a short question about this text.').wait_for();assert not page.get_by_text('Mock answer: Why?',exact=True).is_visible();page.keyboard.press('Escape');assert not page.get_by_role('textbox',name='Question about selected text').is_visible()
     # Keyboard-only flow: Ctrl+Enter reviews, Ctrl+Enter again confirms; readable review summary.
@@ -53,7 +53,7 @@ with sync_playwright() as p:
     box.press('Control+Enter');page.get_by_text('Mock answer: Keyboard?',exact=True).wait_for()
     if shots: page.screenshot(path=str(shots/'popup-thread.png'))
     # Dragging the header moves the popup and it stays there when the page scrolls.
-    pop=page.get_by_role('region',name='Doubt Bot quick question');before=pop.bounding_box()
+    pop=page.get_by_role('region',name='veritas quick question');before=pop.bounding_box()
     page.mouse.move(before['x']+60,before['y']+18);page.mouse.down();page.mouse.move(before['x']+260,before['y']+118,steps=5);page.mouse.up()
     after=pop.bounding_box();assert abs(after['x']-before['x']-200)<3 and abs(after['y']-before['y']-100)<3,(before,after)
     if shots: page.screenshot(path=str(shots/'popup-dragged.png'))

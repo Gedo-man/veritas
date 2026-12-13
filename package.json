@@ -1,1 +1,1 @@
-{"name":"contextual-qa-mvp","private":true,"type":"module","scripts":{"test":"node --test tests/*.test.js"}}
+{"name":"veritas","private":true,"type":"module","scripts":{"test":"node --test tests/*.test.js"}}

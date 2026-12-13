@@ -17,7 +17,7 @@ import { routePage } from './router.js';
 const session = chrome.storage.session;
 const local = chrome.storage.local;
 
-const NATIVE_HOST = 'com.doubtbot.backend';
+const NATIVE_HOST = 'com.veritas.backend';
 
 
 // ============================================================
@@ -228,7 +228,7 @@ export async function appendAnswer({
     stillCurrent = async () => true
 }) {
     return navigator.locks.request(
-        'doubtbot-storage',
+        'veritas-storage',
         async () => {
             const {data} = await readTree(key);
 

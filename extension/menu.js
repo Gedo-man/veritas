@@ -1,5 +1,5 @@
 /**
- * Right-click menu of the DoubtBot toolbar icon.
+ * Right-click menu of the veritas toolbar icon.
  * To add an item: add a line to MENU_ITEMS and an action with the same id in panel.js (menuActions).
  * The panel does the work, because only it can ask the user to confirm.
  */
@@ -22,7 +22,7 @@ export function setupMenu() {
 
 /** Called by the panel: returns the action clicked for this tab, once, or null. Old clicks are ignored. */
 export async function takeMenuRequest(tabId) {
-    return navigator.locks.request('doubtbot-menu', async () => {
+    return navigator.locks.request('veritas-menu', async () => {
         const {menuRequest} = await chrome.storage.session.get('menuRequest');
         if (!menuRequest || menuRequest.tabId !== tabId) return null;
         await chrome.storage.session.remove('menuRequest');

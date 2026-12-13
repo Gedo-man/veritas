@@ -1,4 +1,4 @@
-# DoubtBot
+# veritas
 
 A browser-based learning assistant that lets users ask questions
 about webpage content and explore branching conversations without
@@ -47,10 +47,13 @@ Where files go:
 
 | OS      | Gemini key                                  | Browser registration                              |
 |---------|---------------------------------------------|---------------------------------------------------|
-| Windows | `%APPDATA%\DoubtBot\gemini.key`             | `HKCU\Software\<vendor>\NativeMessagingHosts` keys |
-| Linux   | `$XDG_CONFIG_HOME/doubtbot/gemini.key` (default `~/.config`) | `~/.config/<browser>/NativeMessagingHosts/` |
+| Windows | `%APPDATA%\veritas\gemini.key`              | `HKCU\Software\<vendor>\NativeMessagingHosts` keys |
+| Linux   | `$XDG_CONFIG_HOME/veritas/gemini.key` (default `~/.config`) | `~/.config/<browser>/NativeMessagingHosts/` |
 
-A key at the V0 location `~/.config/doubtbot/gemini.key` keeps working.
+The project was called DoubtBot before. Rerunning setup.py moves a key
+saved under the old name to the folder above and removes the old
+registration.
+
 On Windows the host runs through a `.bat` launcher that pins the Python
 used to run setup.py: rerun setup.py if that Python is moved or removed.
 
@@ -59,7 +62,7 @@ without extra setup; use a distribution package or the vendor build.
 
 ## Usage
 
-Open a webpage and click the DoubtBot extension icon to capture
+Open a webpage and click the veritas extension icon to capture
 its content. Enter a question and select an anchor.
 
 Or select text on the page and press **Ask**: a popup opens next to
@@ -132,7 +135,7 @@ pass a folder to save screenshots):
 
 ## Release
 
-v0.1.0 — DoubtBot for Windows and Linux on Chromium-based browsers.
+v0.1.0 — veritas for Windows and Linux on Chromium-based browsers.
 
 Tested on:
 
@@ -144,6 +147,6 @@ Tested on:
 
 On WSL the browser normally runs on Windows, and Windows browsers
 cannot start a native host registered inside WSL: install on Windows
-to use DoubtBot in a Windows browser.
+to use veritas in a Windows browser.
 
 macOS is not supported yet.

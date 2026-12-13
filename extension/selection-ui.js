@@ -1,7 +1,7 @@
 (() => {
-    if (globalThis.__doubtBotSelectionUI)
+    if (globalThis.__veritasSelectionUI)
         return;
-    globalThis.__doubtBotSelectionUI = true;
+    globalThis.__veritasSelectionUI = true;
     const host = document.createElement('div');
     host.style.cssText = 'all:initial;position:fixed;z-index:2147483647;top:0;left:0;width:0;height:0';
     const shadow = host.attachShadow({ mode: 'closed' });
@@ -42,7 +42,7 @@ textarea{font:inherit;width:100%;min-height:64px;max-height:200px;resize:vertica
     const pop = document.createElement('section');
     pop.className = 'surface popup';
     pop.hidden = true;
-    pop.setAttribute('aria-label', 'Doubt Bot quick question');
+    pop.setAttribute('aria-label', 'veritas quick question');
     const btn = (label, cls = '') => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.className = cls; return b; };
     const ask = btn('Ask', 'primary'), expand = btn('Side panel', 'ghost');
     bar.append(ask, expand);
@@ -50,7 +50,7 @@ textarea{font:inherit;width:100%;min-height:64px;max-height:200px;resize:vertica
     head.className = 'head';
     const title = document.createElement('span');
     title.className = 'title';
-    title.append(document.createElement('i'), 'Doubt Bot');
+    title.append(document.createElement('i'), 'veritas');
     const openPanel = btn('⇲', 'ghost');
     openPanel.title = 'Continue in side panel';
     openPanel.setAttribute('aria-label', 'Open side panel');
@@ -176,11 +176,11 @@ textarea{font:inherit;width:100%;min-height:64px;max-height:200px;resize:vertica
     catch {
         records = [];
     } if (globalThis.CSS?.highlights && globalThis.Highlight)
-        CSS.highlights.set('doubtbot-discussed', new Highlight(...records.map(a => a.range))); }
+        CSS.highlights.set('veritas-discussed', new Highlight(...records.map(a => a.range))); }
     chrome.runtime.onMessage?.addListener(msg => { if (msg?.type === 'db-refresh-anchors')
         refreshAnchors(); });
     const markerStyle = document.createElement('style');
-    markerStyle.textContent = '::highlight(doubtbot-discussed){background-color:#eab30835;text-decoration:underline dotted #b7791f;}';
+    markerStyle.textContent = '::highlight(veritas-discussed){background-color:#eab30835;text-decoration:underline dotted #b7791f;}';
     document.documentElement.append(markerStyle);
     async function resume(focus) { const e = epoch; setBusy(true); try {
         restore();
@@ -329,7 +329,7 @@ textarea{font:inherit;width:100%;min-height:64px;max-height:200px;resize:vertica
         send.disabled = true;
         expand.disabled = true;
         try {
-            const result = await chrome.runtime.sendMessage({ type: 'doubtbot-selection', draft, parent });
+            const result = await chrome.runtime.sendMessage({ type: 'veritas-selection', draft, parent });
             if (!result?.ok)
                 throw Error(result?.error || 'Could not open side panel.');
             hide();

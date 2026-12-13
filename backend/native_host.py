@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Native messaging interface between Chrome and DoubtBot."""
+"""Native messaging interface between Chrome and veritas."""
 
 import json
 import os

@@ -7,7 +7,7 @@ let url='https://study.example/article?q=1',selected='Residual connection',calls
 globalThis.chrome={runtime:{id:'test-id',onMessage,onInstalled:listeners()},contextMenus:{onClicked:listeners()},storage:{session,local,onChanged:listeners()},action:{onClicked:listeners()},tabs:{get:async()=>({id:1,url,incognito:false}),onRemoved:listeners(),onUpdated:listeners(),query:async()=>[]},scripting:{executeScript:async ({args})=>[{result:args?.[0]?{url:new URL(url).origin+new URL(url).pathname}:{url:new URL(url).origin+new URL(url).pathname,anchor:{kind:'selection',text:selected,selector:'body > p:nth-child(1)'}}}]}};
 Object.defineProperty(globalThis,'navigator',{value:{locks:{request:async (name,fn)=>fn()}},configurable:true});
 chrome.runtime.sendNativeMessage = async (host, body) => {
-    assert.equal(host, 'com.doubtbot.backend');
+    assert.equal(host, 'com.veritas.backend');
     assert.equal(body.provider, 'mock');
     assert.deepEqual(body.context.memory, {});
     calls++;

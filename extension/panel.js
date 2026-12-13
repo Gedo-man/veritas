@@ -1,7 +1,11 @@
 /** Side-panel controller. The selected node identifies the active branch. */
-import {requestAnswer, pageKey as makePageKey, pageIdentity, sameAnchor, appendAnswer, readTree} from './conversation.js';
+import {requestAnswer, pageKey as makePageKey, pageIdentity, samePdf, sameAnchor, appendAnswer, readTree} from './conversation.js';
 import {lineage, buildPayload, resolveAnchor} from './model.js';
 import {renderGraph, hidePreview} from './graph-view.js';
+import {routePage} from './router.js';
+import {capturePage} from './capture.js';
+import {takeMenuRequest} from './menu.js';
+import {showInPage, openPdfAt, pdfHash} from './source.js';
 
 const $ = id => document.getElementById(id);
 const session = chrome.storage.session;
@@ -18,10 +22,13 @@ let busy = false;
 let generation = 0;
 let lastDraft = null;
 let provider = 'gemini';
-let anchorEditorMode = false;
+let picked = null;        // source attached to the next new question; null = plain question
+let lastCapture = null;
+let lastPdfRequest = null;
 
 function status(message, state = 'idle') {
     $('status').textContent = message;
+    $('statusBar').hidden = !message;   // nothing to say: show nothing
     $('statusBar').dataset.state = state;
     if (state === 'error') {
         $('errorMessage').textContent = message;
@@ -35,47 +42,52 @@ function report(error) {
 
 function invalidate() {
     pending = null;
+    removeTooltip();
     $('consent').close();
 }
 
 function controls() {
-    const canAsk = Boolean(pageKey && (parent || snapshot));
-    const hasQuestion = Boolean($('question').value.trim());
-    for (const id of ['question', 'review', 'askDirect']) {
-        $(id).disabled = busy || !canAsk || (id !== 'question' && !hasQuestion);
-    }
-    for (const id of ['capture', 'modelChoice', 'unsaved', 'clearAll', 'home']) {
+    for (const id of ['question', 'review', 'askDirect']) $(id).disabled = busy || !pageKey;
+    for (const id of ['capture', 'modelChoice', 'unsaved', 'home']) {
         $(id).disabled = busy;
     }
-    $('clear').disabled = busy || !pageKey;
     $('anchor').disabled = busy || !snapshot;
     $('nearby').disabled = busy || !snapshot;
-    $('anchorContinue').disabled = busy || !chosen();
+    $('anchorContinue').disabled = $('showSource').disabled = busy || !chosen();
+    $('blockCount').disabled = busy || !snapshot;
+    $('attached').hidden = Boolean(parent) || !picked;
+    $('attachedText').textContent = picked?.text.slice(0, 200) || '';
+    $('detach').disabled = busy;
     $('send').disabled = busy || !pending?.body.context.question.trim();
 }
 
-function chosen() {
-    if ($('anchor').value === '__previous_anchor__') return previousAnchor;
+function chosen(id = $('anchor').value) {
+    if (id === '__previous_anchor__') return previousAnchor;
     return [snapshot?.anchor, ...(snapshot?.blocks || [])]
-        .find(block => block?.id === $('anchor').value) || null;
+        .find(block => block?.id === id) || null;
 }
 
 function updateQuote() {
+    $('sourceNote').textContent = '';
     $('quote').textContent = chosen()?.text || '';
     controls();
 }
 
 function populateAnchors(preferred = '') {
     const select = $('anchor');
+    fillBlocks(select);
+    if ([...select.options].some(option => option.value === preferred)) select.value = preferred;
+    updateQuote();
+}
+
+function fillBlocks(select) {
     select.replaceChildren();
     if (previousAnchor && snapshot) {
         select.add(new Option('Same anchor — ' + previousAnchor.text.slice(0, 80), '__previous_anchor__'));
     }
     for (const b of [snapshot?.anchor, ...(snapshot?.blocks || [])].filter(Boolean)) {
-        select.add(new Option(b.kind + ': ' + b.text.slice(0, 100), b.id));
+        select.add(new Option((b.page ? `p. ${b.page} · ` : '') + (b.role ? (b.role === 'user' ? 'You · ' : 'AI · ') : '') + b.kind + ': ' + b.text.slice(0, 100), b.id));
     }
-    if ([...select.options].some(option => option.value === preferred)) select.value = preferred;
-    updateQuote();
 }
 
 function renderWebsite() {
@@ -115,6 +127,8 @@ async function load() {
     const selected = samePage ? $('anchor').value : '';
     if (!samePage) {
         previousAnchor = null;
+        picked = null;
+        lastCapture = null;
         parent = null;
         $('question').value = '';
         $('nearby').checked = false;
@@ -138,12 +152,27 @@ async function load() {
             ? result.resume : null;
         previousAnchor = null;
     }
+    // Text selected on the page when it was captured becomes the source.
+    if (snapshot && result.at !== lastCapture) {
+        lastCapture = result.at;
+        if (snapshot.anchor) picked = snapshot.anchor;
+    }
     populateAnchors(freshDraft && snapshot.anchor ? snapshot.anchor.id : selected);
     renderWebsite();
     $('blockCount').textContent = 'Blocks captured: ' + (snapshot?.blocks.length || 0);
+    if (supported && result?.readPdf && result.readPdf !== lastPdfRequest && !busy) {   // toolbar icon clicked on a PDF
+        lastPdfRequest = result.readPdf;
+        render();
+        await readPdfTab(current);
+        return;
+    }
     if (!supported) status('Open a supported reading webpage.');
-    else if (snapshot || parent) status('Ready');
-    else status(result?.error || (result?.pending ? 'Capturing…' : 'Capture to start a new branch.'));
+    else if (snapshot?.pagesRead < snapshot?.pageCount) status(`Long PDF: read pages 1–${snapshot.pagesRead} of ${snapshot.pageCount}.`);
+    else if (snapshot?.chat && snapshot.truncated) status('Very long chat: the oldest messages were left out.');
+    else if (snapshot?.chat && !snapshot.chat.complete) status(`Read ${snapshot.chat.messages} loaded messages. To add older ones, scroll up and press C again.`);
+    else if (snapshot?.truncated) status('Very long page: only the first part was captured.');
+    else if (snapshot || parent) status('');
+    else status(result?.error || (result?.pending ? 'Capturing…' : 'Page not captured.'));
     render();
 }
 
@@ -208,26 +237,26 @@ function renderMap() {
     }
 }
 
+const FULL_TEXT_DELAY = 400;   // hover this long to see the full captured text
 let tooltipTimer;
 function removeTooltip() {
     clearTimeout(tooltipTimer);
     $('anchorTooltip')?.remove();
 }
 
-function attachReference(bubble, text) {
-    const reference = document.createElement('div');
-    reference.className = 'question-reference';
-    reference.tabIndex = 0;
-    reference.textContent = text;
-    const closeSoon = () => { tooltipTimer = setTimeout(removeTooltip, 160); };
+// Show the full text of a one-line preview in a floating window after a short hover.
+// fullText is a function, so an element whose text changes needs to be set up only once.
+function floatOnHover(el, fullText) {
+    const closeSoon = () => { clearTimeout(tooltipTimer); tooltipTimer = setTimeout(removeTooltip, 160); };
     const show = () => {
         removeTooltip();
+        if (!el.isConnected) return;
         const tooltip = document.createElement('div');
         tooltip.id = 'anchorTooltip';
         tooltip.setAttribute('role', 'tooltip');
-        tooltip.textContent = text;
-        document.body.append(tooltip);
-        const rect = reference.getBoundingClientRect();
+        tooltip.textContent = fullText();
+        (el.closest('dialog') || document.body).append(tooltip);   // an open dialog covers the rest of the page
+        const rect = el.getBoundingClientRect();
         const below = window.innerHeight - rect.bottom - 14;
         const above = rect.top - 14;
         if (below >= above) {
@@ -240,10 +269,21 @@ function attachReference(bubble, text) {
         tooltip.onpointerenter = () => clearTimeout(tooltipTimer);
         tooltip.onpointerleave = closeSoon;
     };
-    reference.onpointerenter = show;
-    reference.onpointerleave = closeSoon;
-    reference.onfocus = show;
-    reference.onblur = closeSoon;
+    const showLater = () => { clearTimeout(tooltipTimer); tooltipTimer = setTimeout(show, FULL_TEXT_DELAY); };
+    el.tabIndex = 0;
+    el.onpointerenter = showLater;
+    el.onpointerleave = closeSoon;
+    el.onfocus = showLater;
+    el.onblur = closeSoon;
+}
+
+function attachReference(bubble, anchor) {
+    const reference = document.createElement('div');
+    reference.className = 'question-reference';
+    reference.textContent = anchor.text;
+    reference.onclick = () => { removeTooltip(); showSource(anchor).catch(report); };
+    reference.onkeydown = event => { if (event.key === 'Enter') reference.onclick(); };
+    floatOnHover(reference, () => anchor.text);
     bubble.append(reference);
 }
 
@@ -256,7 +296,7 @@ function render() {
         const article = document.createElement('article');
         const bubble = document.createElement('div');
         bubble.className = 'user-question';
-        if (!n.parent && n.anchor?.text) attachReference(bubble, n.anchor.text);
+        if (!n.parent && n.anchor?.text) attachReference(bubble, n.anchor);
         const question = document.createElement('strong');
         question.textContent = n.question;
         bubble.append(question);
@@ -268,37 +308,49 @@ function render() {
     controls();
 }
 
-// Build and optionally review a request before crossing the native-host boundary.
-function openAnchorPicker(openEditor) {
-    if (!snapshot || !$('anchor').options.length) {
-        status('Capture the webpage first.', 'error');
-        return;
+// Scroll the source tab to a captured block and highlight it.
+async function showSource(block) {
+    if (!block || !tab?.url) return;
+    const target = tab;
+    const origins = [new URL(target.url).protocol + '//' + new URL(target.url).hostname + '/*'];
+    if (!await chrome.permissions.contains({origins}) && !await chrome.permissions.request({origins})) {
+        throw Error('Website access was not granted.');
     }
-    anchorEditorMode = openEditor;
+    const run = async (func, arg) =>
+        (await chrome.scripting.executeScript({target: {tabId: target.id}, func, args: [arg]}))[0].result;
+    if (routePage(target.url).kind === 'pdf') await run(openPdfAt, pdfHash(block, snapshot?.blocks));
+    else if (!await run(showInPage, block)) throw Error('This block is no longer on the page.');
+}
+
+const showChosen = () => showSource(chosen()).catch(error => { $('sourceNote').textContent = error.message; });
+
+// Build and optionally review a request before crossing the native-host boundary.
+function openAnchorPicker() {
+    if (!snapshot || !$('anchor').options.length) return;
     updateQuote();
     $('anchorPicker').showModal();
 }
 
-function prepareRequest(openEditor, anchorConfirmed = false) {
+function prepareRequest(openEditor) {
     const question = $('question').value.trim();
-    if (busy || !question || !pageKey) return false;
-    if (!parent && !anchorConfirmed) {
-        openAnchorPicker(openEditor);
+    if (busy || !pageKey) return false;
+    if (!question && !openEditor) {
+        status('Type a question first.');
+        $('question').focus();
         return false;
     }
-    const anchor = resolveAnchor(nodes, parent, chosen());
-    if (!anchor || (!parent && !snapshot)) return false;
+    const anchor = resolveAnchor(nodes, parent, picked);
     const blocks = snapshot?.blocks || [];
     const i = blocks.findIndex(b => sameAnchor(b, anchor));
     const nearby = $('nearby').checked && i >= 0 ? [blocks[i - 1], blocks[i + 1]].filter(Boolean) : [];
     const body = buildPayload({provider, question, anchor, nearby, nodes, parent});
     pending = {
-        body, anchor: {...anchor, pageUrl: pageIdentity(tab.url)},
+        body, anchor: anchor && {...anchor, pageUrl: pageIdentity(tab.url)},
         base: nodes, baseRevision: revision, parent, key: pageKey, generation
     };
     if (openEditor) {
         renderReview(pending);
-        $('consent').showModal();
+        if (!$('consent').open) $('consent').showModal();
     }
     return true;
 }
@@ -320,6 +372,7 @@ async function submit() {
         revision = next.revision;
         parent = next.parent;
         previousAnchor = null;
+        picked = null;
         $('question').value = '';
         status('Answer received and saved.', 'ready');
     } catch (error) {
@@ -333,6 +386,7 @@ async function submit() {
 function renderReview(request) {
     const container = $('payload');
     const context = request.body.context;
+    removeTooltip();
     container.replaceChildren();
 
     function element(tag, text, target = container) {
@@ -353,12 +407,31 @@ function renderReview(request) {
         $('send').disabled = !context.question;
     };
 
+    // A new question can choose its source here; a follow-up keeps the original one.
+    if (!request.parent) {
+        const label = element('label', 'Anchor');
+        const select = element('select', null, label);
+        select.id = 'reviewAnchor';
+        fillBlocks(select);
+        select.prepend(new Option(snapshot ? 'No anchor' : 'No anchor (capture the page to choose one)', ''));
+        const current = [...select.options].find(o => o.value && sameAnchor(chosen(o.value), picked));
+        if (picked && !current) select.add(new Option('Attached: ' + picked.text.slice(0, 80), '__picked__'));
+        select.value = picked ? current?.value || '__picked__' : '';
+        select.onchange = () => {
+            if (select.value !== '__picked__') picked = chosen(select.value);
+            controls();
+            prepareRequest(true);                                // rebuild the request with the new source
+            $('reviewAnchor').focus();
+            if (picked) showSource(picked).catch(error => element('p', error.message));
+        };
+    }
+
     // Keep the original source text and its provenance intact.
     if (context.anchor) {
-        const card = element('div');
-        card.className = 'context-card';
-        element('strong', 'Selected text', card);
-        element('p', context.anchor.text, card);
+        if (request.parent) element('label', 'Anchor');
+        const preview = element('div', context.anchor.text);
+        preview.className = 'anchor-preview';
+        floatOnHover(preview, () => request.body.context.anchor.text);
     }
 
     // Optional context can be inspected and excluded.
@@ -454,7 +527,29 @@ async function checkProvider() {
 
 
 // Capture and storage operations.
-async function capture() {
+const MAX_PDF_BYTES = 40 * 1024 * 1024;
+
+// PDFs are read here, not in worker.js: pdf.js needs a page that can start a Web Worker.
+async function capturePdf(target) {
+    const identity = pageIdentity(target.url);
+    const run = async (func, args) =>
+        (await chrome.scripting.executeScript({target: {tabId: target.id}, func, args}))[0].result;
+    const checkPage = async () => {
+        if (pageIdentity((await chrome.tabs.get(target.id)).url) !== identity) throw Error('Page changed during capture.');
+    };
+    await checkPage();
+    const guard = await run(capturePage, [true]);                 // same sensitive-page check as web pages
+    if (!guard) throw Error('This page cannot be captured.');
+    const {fetchPdf, readPdf} = await import('./pdf-reader.js');  // loaded only when a PDF is captured
+    const file = await run(fetchPdf, [MAX_PDF_BYTES]);
+    if (!file?.data) throw Error(file?.error || 'The PDF could not be downloaded.');
+    const result = await readPdf(Uint8Array.from(atob(file.data), c => c.charCodeAt(0)));
+    await checkPage();
+    await session.set({['capture:' + target.id]: {snapshot: {url: guard.url, anchor: null, ...result}, identity, at: Date.now()}});
+}
+
+// full (Shift + C): also load the rest of a chat, when the optional add-on is installed.
+async function capture(full = false) {
     if (busy) return;
     try {
         const target = tab;
@@ -463,10 +558,37 @@ async function capture() {
         if (!['http:', 'https:'].includes(url.protocol)) throw Error('This page cannot be captured.');
         const granted = await chrome.permissions.request({origins: [url.protocol + '//' + url.hostname + '/*']});
         if (!granted) throw Error('Website access was not granted.');
-        const result = await chrome.runtime.sendMessage({type: 'db-panel-capture', tabId: target.id, url: target.url});
-        if (!result?.ok) throw Error(result?.error || 'Capture failed.');
+        if (routePage(target.url).kind === 'pdf') {
+            await readPdfTab(target);
+            return;
+        }
+        busy = true;                                             // a long chat takes a while: no second press
+        controls();
+        status('Capturing…', 'busy');
+        const result = await chrome.runtime.sendMessage({type: 'db-panel-capture', tabId: target.id, url: target.url, full});
+        busy = false;
+        if (!result?.ok && !result?.superseded) throw Error(result?.error || 'Capture failed.');
         await load();
-    } catch (error) { report(error); }
+    } catch (error) {
+        busy = false;
+        render();
+        report(error);
+    }
+}
+
+async function readPdfTab(target) {
+    busy = true;
+    controls();
+    status('Reading PDF…', 'busy');
+    try {
+        await capturePdf(target);
+        busy = false;
+        await load();
+    } catch (error) {
+        busy = false;
+        render();
+        report(error);
+    }
 }
 
 async function clearPage() {
@@ -496,28 +618,42 @@ async function clearAll() {
     await load();
 }
 
+// Items of the toolbar icon's right-click menu (menu.js), by id.
+const menuActions = {'clear-page': clearPage, 'clear-all': clearAll};
+
+async function runMenuRequest() {
+    const action = tab && menuActions[await takeMenuRequest(tab.id)];
+    if (!action) return;
+    if (busy) throw Error('Wait for the current request to finish.');
+    await action();
+}
+
 // Bind controls after all functions and state have been initialized.
 $('dismissError').onclick = () => { $('errorWindow').hidden = true; };
-$('home').onclick = () => {
+const goHome = () => {
     previousAnchor = parent ? resolveAnchor(nodes, parent, null) : null;
     parent = null;
-    $('question').value = '';
     populateAnchors('__previous_anchor__');
     invalidate();
     render();
 };
-$('capture').onclick = capture;
-$('clear').onclick = () => clearPage().catch(report);
-$('clearAll').onclick = () => clearAll().catch(report);
-$('anchor').onchange = updateQuote;
+$('home').onclick = () => { picked = null; $('question').value = ''; goHome(); };
+$('capture').onclick = event => capture(event.shiftKey);
+$('anchor').onchange = () => { updateQuote(); showChosen(); };
+$('showSource').onclick = showChosen;
+$('blockCount').onclick = openAnchorPicker;
+floatOnHover($('attachedText'), () => picked?.text || '');
+$('detach').onclick = () => { picked = null; removeTooltip(); invalidate(); controls(); };
 $('question').oninput = () => { invalidate(); controls(); };
 $('review').onclick = () => prepareRequest(true);
 $('askDirect').onclick = () => { if (prepareRequest(false)) submit(); };
 $('anchorCancel').onclick = () => $('anchorPicker').close();
 $('anchorContinue').onclick = () => {
-    if (!chosen()) return;
+    picked = chosen();
     $('anchorPicker').close();
-    if (prepareRequest(anchorEditorMode, true) && !anchorEditorMode) submit();
+    if (parent) goHome();   // a block starts a new conversation
+    controls();
+    $('question').focus();
 };
 $('cancel').onclick = invalidate;
 $('consent').addEventListener('cancel', event => { event.preventDefault(); invalidate(); });
@@ -535,17 +671,14 @@ $('unsaved').onchange = async () => {
         await navigator.locks.request('doubtbot-storage', () => session.set({dbUnsavedSession: enabled}));
     } catch (error) { report(error); reload(); }
 };
-const settings = $('settingsMenu');
-settings.onpointerenter = () => { settings.open = true; };
-settings.onpointerleave = () => { settings.open = false; };
-settings.querySelector('summary').onclick = event => { if (event.detail !== 0) event.preventDefault(); };
-
 chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'session') return;
+    if (changes.menuRequest?.newValue) runMenuRequest().catch(report);
     if (changes.dbUnsavedSession || changes['capture:' + tab?.id] || (pageKey && changes[pageKey] && !busy)) reload();
 });
 chrome.tabs.onActivated.addListener(reload);
-chrome.tabs.onUpdated.addListener((id, change) => {
+chrome.tabs.onUpdated.addListener((id, change, updated) => {
+    if (snapshot && samePdf(snapshot.identity, updated?.url)) return;   // only jumped to another page of the PDF
     if (id === tab?.id && (change.url || change.status === 'complete')) reload();
 });
 window.addEventListener('resize', () => { removeTooltip(); hidePreview(); });
@@ -564,5 +697,5 @@ $('graphCollapseAll').onclick = () => {
 $('graphExpandAll').onclick = () => { collapsed = new Set(); renderMap(); };
 $('tree').addEventListener('scroll', () => hidePreview({keepPending: true}));
 controls();
-reload();
+reload().then(runMenuRequest).catch(report);
 checkProvider().catch(report);

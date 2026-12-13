@@ -1,6 +1,6 @@
 /**
  * PDF block builder: text pieces from a PDF -> "blocks" like the DOM extractor makes.
- * Pure function. It does not read PDFs; the Reader module (next) feeds it.
+ * Pure function. It does not read PDFs; pdf-reader.js and capture.js feed it.
  *
  * Input  pages: [{page: 1, items: [{str, x, y, w, h}, ...]}, ...]
  *   x, y = where the piece starts (y grows upward, as in PDF); w = width; h = font height.
@@ -8,6 +8,9 @@
  *   two-column papers included, so we do NOT sort by position.
  * Output blocks: [{id, kind, heading, text, page}]   kind 'h' = heading, 'p' = paragraph
  */
+// Same rule as capture.js: text that looks like a secret is never captured.
+export const SECRET = /(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk-[A-Za-z0-9_-]{12,}|AIza[A-Za-z0-9_-]{20,}|AKIA[A-Z0-9]{16})\b|\b(?:password|api[_ -]?key|access[_ -]?token)\s*[:=]\s*\S+|\b\d{3}-\d{2}-\d{4}\b)/i;
+
 const LIGATURES = {'\uFB00': 'ff', '\uFB01': 'fi', '\uFB02': 'fl', '\uFB03': 'ffi', '\uFB04': 'ffl', '\uFB05': 'st', '\uFB06': 'st'};
 
 const median = xs => {
@@ -68,6 +71,7 @@ export function buildBlocks(pages, limits = {}) {
     const emit = (kind, raw, page) => {
         let text = raw.replace(/[\uFB00-\uFB06]/g, c => LIGATURES[c]).replace(/\s+/g, ' ').trim();
         if (!text || /^\d{1,4}$/.test(text)) return;              // empty, or just a page number
+        if (SECRET.test(text)) return;
         if (blocks.length >= maxBlocks || chars + text.length > total) return;
         text = text.slice(0, perBlock);
         if (kind === 'h') heading = text.slice(0, 300);

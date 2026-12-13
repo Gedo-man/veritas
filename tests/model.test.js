@@ -93,7 +93,7 @@ test('learning memory remains disabled', () => {
 
 test('missing original anchor is rejected', () => {
     const invalid = newNode(
-        null, 'q', 'a', null, [], 'mock'
+        null, 'q', 'a', undefined, [], 'mock'
     );
 
     assert.throws(() => resolveAnchor(
@@ -101,6 +101,11 @@ test('missing original anchor is rejected', () => {
         invalid.id,
         anchor
     ));
+});
+
+test('a plain question has no source, and its follow-ups have none either', () => {
+    const plain = newNode(null, 'q', 'a', null, [], 'mock');
+    assert.equal(resolveAnchor({[plain.id]: plain}, plain.id, anchor), null);
 });
 
 test('conversation history respects rolling limit', () => {

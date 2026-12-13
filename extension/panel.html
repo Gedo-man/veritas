@@ -13,24 +13,8 @@
                 <path d="m3 10 9-7 9 7 M5 9v12h14V9 M9 21v-8h6v8"/>
             </svg>
         </button>
-        <h1>Doubt Bot</h1>
-        <button id="capture" title="Capture webpage or selected text">Capture</button>
-        <span id="blockCount">Blocks captured: 0</span>
-        <label id="sessionToggle" title="Toggle unsaved session">
-            <input type="checkbox" id="unsaved" aria-label="Unsaved session">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
-                <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
-            </svg>
-        </label>
-        <details id="settingsMenu">
-            <summary title="Settings" aria-label="Settings">&#9881;&#65038;</summary>
-            <div class="settings-content">
-                <strong>Settings</strong>
-                <hr>
-                <button id="clear">Delete page conversations</button>
-                <button id="clearAll">Delete all conversations</button>
-            </div>
-        </details>
+        <button id="capture" title="Capture page or selected text" aria-label="Capture blocks">C<span>apture blocks</span></button>
+        <button id="blockCount" title="See captured blocks">Blocks captured: 0</button>
         <div id="page"></div>
     </header>
 
@@ -49,22 +33,36 @@
             </details>
             <div id="emptyState" class="empty-state" hidden>
                 <strong>No conversations on this page yet</strong>
-                <p>Select text on the page and press <em>Ask</em>, or press <em>Capture</em> and type a question below.</p>
+                <p>Type a question below, or select text on the page and press <em>Ask</em>.</p>
             </div>
             <div id="thread"></div>
             <div class="question-composer">
+                <div id="attached" hidden>
+                    <span id="attachedText"></span>
+                    <button id="detach" title="Remove source" aria-label="Remove source">&#10005;</button>
+                </div>
                 <textarea id="question" maxlength="2000" rows="4" placeholder="Start a new conversation branch..." aria-label="Question"></textarea>
                 <div class="composer-actions">
                     <div class="model-switch">
                         <button id="modelChoice" title="Switch between Gemini and Mock">Gemini</button>
                         <span id="providerHealth" data-health="unknown" title="Provider availability" role="status" aria-label="Provider availability"></span>
+                        <label id="sessionToggle" title="Toggle unsaved session">
+                            <input type="checkbox" id="unsaved" aria-label="Unsaved session">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+                                <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+                            </svg>
+                        </label>
                     </div>
                     <button id="review">Advanced</button>
-                    <div id="statusBar" data-state="idle">
+                    <div id="statusBar" data-state="idle" hidden>
                         <span id="statusLight"></span>
-                        <span id="status" role="status">Waiting for capture.</span>
+                        <span id="status" role="status"></span>
                     </div>
-                    <button id="askDirect" title="Send question and enabled context">Ask</button>
+                    <button id="askDirect" title="Send" aria-label="Send">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 3 10 14 M21 3l-7 18-4-7-7-4z"/>
+                        </svg>
+                    </button>
                 </div>
             </div>
         </section>
@@ -77,12 +75,15 @@
             <select id="anchor"></select>
             <div id="quote" role="tooltip"></div>
         </div>
+        <button id="showSource">Show on page</button>
+        <span id="sourceNote" role="status"></span>
+        <br>
         <label class="toggle-button">
             <input type="checkbox" id="nearby"><span>Include neighbor context</span>
         </label>
         <div class="dialog-actions">
             <button id="anchorCancel">Cancel</button>
-            <button id="anchorContinue">Continue</button>
+            <button id="anchorContinue">Use this block</button>
         </div>
     </dialog>
 

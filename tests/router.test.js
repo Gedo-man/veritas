@@ -38,3 +38,4 @@ test('every non-web route explains itself', () => {
     assert.ok(routePage('https://a.org/x.pdf').why.length > 0);
     assert.ok(routePage('chrome://x').why.length > 0);
 });
+

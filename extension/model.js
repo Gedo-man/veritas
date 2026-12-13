@@ -21,10 +21,11 @@ export function newNode(parent, question, answer, anchor, memory, provider) {
 }
 
 // A follow-up inherits the original source, never a newly selected block.
+// null = a plain question that was asked without a source.
 export function resolveAnchor(nodes, parent, selectedAnchor) {
     if (!parent) return selectedAnchor;
     const root = lineage(nodes, parent)[0];
-    if (!root?.anchor) throw Error('Conversation has no original anchor.');
+    if (root?.anchor === undefined) throw Error('Conversation has no original anchor.');
     return root.anchor;
 }
 

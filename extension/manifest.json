@@ -10,7 +10,8 @@
     "sidePanel",
     "storage",
     "nativeMessaging",
-    "tabs"
+    "tabs",
+    "contextMenus"
   ],
   "background": {
     "service_worker": "worker.js",

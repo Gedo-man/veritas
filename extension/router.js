@@ -4,10 +4,11 @@
  *
  * Returns {kind, why}
  *   kind 'web'          -> normal web page (DOM extractor, as today)
- *   kind 'pdf'          -> PDF document (extractor not built yet)
+ *   kind 'pdf'          -> PDF document (pdf-reader.js, run by the panel)
  *   kind 'unsupported'  -> not an http(s) page at all
  */
 const ARXIV = /(^|\.)arxiv\.org$/i;
+
 
 export function routePage(url) {
     let u;
@@ -22,7 +23,7 @@ export function routePage(url) {
     const isPdfFile = /\.pdf$/i.test(u.pathname);
     const isArxivPdf = ARXIV.test(u.hostname) && u.pathname.startsWith('/pdf/');
     if (isPdfFile || isArxivPdf) {
-        return {kind: 'pdf', why: 'This is a PDF; PDF capture is not built yet.'};
+        return {kind: 'pdf', why: 'This is a PDF. Press Capture to read it.'};
     }
     return {kind: 'web', why: ''};
 }

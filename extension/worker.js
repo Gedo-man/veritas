@@ -1,19 +1,42 @@
 import {capturePage} from './capture.js';
 import {routePage} from './router.js';
-import {pageKey,pageIdentity,readTree,requestAnswer,appendAnswer,matchingNodes,thread,prepareQuick,canonicalJSON} from './conversation.js';
+import {withChat} from './chat-blocks.js';
+import {buildBlocks} from './pdf-blocks.js';
+import {setupMenu} from './menu.js';
+setupMenu();
+import {pageKey,pageIdentity,samePdf,samePage,readTree,requestAnswer,appendAnswer,matchingNodes,thread,prepareQuick,canonicalJSON} from './conversation.js';
 const session=chrome.storage.session;
-const reviews=new Map(), running=new Set();
+const reviews=new Map(), running=new Set(), readingChat=new Map();   // readingChat: tab id -> request of its full chat read
 chrome.storage.onChanged.addListener((changes,area)=>{if(area==='session'&&Object.keys(changes).some(k=>k.startsWith('qa:'))){chrome.tabs.query({}).then(tabs=>{for(const tab of tabs)if(tab.id)chrome.tabs.sendMessage(tab.id,{type:'db-refresh-anchors'},{frameId:0}).catch(()=>{});}).catch(()=>{});}});
-async function snapshot(id,incognito,guardOnly=false){if(incognito)throw Error('Incognito capture is disabled.');const route=routePage((await chrome.tabs.get(id)).url);if(route.kind!=='web')throw Error(route.why);const [r]=await chrome.scripting.executeScript({target:{tabId:id},func:capturePage,args:[guardOnly]});return r.result;}
-async function capture(id,{draft,activate=false,incognito=false,resume}={}){
- const key='capture:'+id,request=crypto.randomUUID();await session.set({[key]:{pending:true,request}});
+async function snapshot(id,incognito,guardOnly=false){if(incognito)throw Error('Incognito capture is disabled.');const route=routePage((await chrome.tabs.get(id)).url);if(route.kind!=='web')throw Error(route.why);const [r]=await chrome.scripting.executeScript({target:{tabId:id},func:capturePage,args:[guardOnly]});return withPdfText(r.result);}
+// Add the paragraphs of PDFs drawn inside the page after the page's own blocks.
+function withPdfText(s){if(!s?.pdfPages)return s;const {pdfPages,...rest}=s;const extra=buildBlocks(pdfPages,{total:600000,maxBlocks:5000});return {...rest,blocks:[...s.blocks,...extra].map((b,i)=>({...b,id:'b'+i}))};}
+// ChatGPT and Claude: replace the page's blocks by the chat's messages.
+// Both need the personal add-ons personal/chat-reader.js and personal/chat-scroll.js (git-ignored, not published).
+// Without them the injection fails quietly and the page is captured like any other.
+const chatTabs=new Set();   // tabs whose page the personal chat reader reads
+async function addChat(s,id,fullChat,previous){const [r]=await chrome.scripting.executeScript({target:{tabId:id},files:['personal/chat-reader.js']}).catch(()=>[]);const site=r?.result;if(!site){chatTabs.delete(id);return s;}chatTabs.add(id);if(fullChat)await chrome.scripting.executeScript({target:{tabId:id},files:['personal/chat-scroll.js']}).catch(()=>{});const [c]=await chrome.scripting.executeScript({target:{tabId:id},func:readChat,args:[site,fullChat]});return withChat(s,c.result,previous);}
+const readChat=(site,full)=>globalThis.__doubtBotReadChat(site,full);   // runs in the page, after personal/chat-reader.js
+async function capture(id,{draft,activate=false,incognito=false,resume,fullChat=false}={}){
+ const key='capture:'+id,request=crypto.randomUUID(),old=(await session.get(key))[key];if(fullChat)readingChat.set(id,request);
  const current=async()=> (await session.get(key))[key]?.request===request;
- try{const initial=await chrome.tabs.get(id);const identity=pageIdentity(initial.url);const s=await snapshot(id,incognito);if(pageIdentity((await chrome.tabs.get(id)).url)!==identity)throw Error('Page changed during capture.');if(draft!==undefined&&!s.anchor)throw Error('Select text again before opening the panel.');if(!await current())throw Error('Capture superseded.');
- await session.set({[key]:{snapshot:s,identity,at:Date.now(),...(draft!==undefined?{draft,request,resume}: {})}});
+ try{const initial=await chrome.tabs.get(id);const identity=pageIdentity(initial.url);await session.set({[key]:{pending:true,request,identity}});const s=await addChat(await snapshot(id,incognito),id,fullChat,old?.identity===identity?old.snapshot:null);if(pageIdentity((await chrome.tabs.get(id)).url)!==identity)throw Error('Page changed during capture.');if(draft!==undefined&&!s.anchor)throw Error('Select text again before opening the panel.');if(!await current())throw Error('Page changed during capture.');
+ await session.set({[key]:{snapshot:s,identity,request,at:Date.now(),...(draft!==undefined?{draft,resume}: {})}});
  if(activate)await chrome.scripting.executeScript({target:{tabId:id},files:['selection-ui.js']});return {ok:true};
- }catch(e){if(await current())await session.set({[key]:{error:String(e.message||e)}});return {ok:false,error:String(e.message||e)};}
+ }catch(e){const latest=(await session.get(key))[key]?.request;if(latest&&latest!==request)return {ok:false,superseded:true};   // a newer capture took over
+  if(latest)await session.set({[key]:{request,error:String(e.message||e)}});return {ok:false,error:String(e.message||e)};
+ }finally{if(readingChat.get(id)===request)readingChat.delete(id);}
 }
-chrome.action.onClicked.addListener(tab=>{if(!tab.id)return;chrome.sidePanel.open({tabId:tab.id}).catch(()=>{});capture(tab.id,{activate:true,incognito:tab.incognito});});
+chrome.action.onClicked.addListener(tab=>{if(!tab.id)return;chrome.sidePanel.open({tabId:tab.id}).catch(()=>{});captureFromIcon(tab).catch(()=>{});});
+async function captureFromIcon(tab){
+ // A click during page load would capture the old or half-loaded page: wait up to 8 seconds.
+ for(let i=0;i<40&&(await chrome.tabs.get(tab.id)).status==='loading';i++)await new Promise(r=>setTimeout(r,200));
+ const {url}=await chrome.tabs.get(tab.id);
+ if(readingChat.has(tab.id)&&chatTabs.has(tab.id))return;   // a full chat read is running: the click only opens the panel
+ // PDFs are read by the panel (see capturePdf in panel.js); this request tells it to start.
+ if(!tab.incognito&&routePage(url||'').kind==='pdf')await session.set({['capture:'+tab.id]:{readPdf:crypto.randomUUID(),identity:pageIdentity(url)}});
+ else await capture(tab.id,{activate:true,incognito:tab.incognito});
+}
 async function tabState(sender){const t=await chrome.tabs.get(sender.tab.id);if(t.incognito||!t.url||t.url!==sender.url)throw Error('Page changed or is unavailable.');return t;}
 async function quick(msg,sender){const id=sender.tab.id,t=await tabState(sender),url=t.url;
  const identity=pageIdentity(url),key=await pageKey(url);
@@ -55,7 +78,8 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
 
      return capture(tab.id, {
        activate: true,
-       incognito: tab.incognito
+       incognito: tab.incognito,
+       fullChat: msg.full === true
      });
    })().then(reply, e => reply({
      ok: false,
@@ -74,5 +98,7 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
  if(!['db-anchors','db-resume','db-branch','db-review','db-confirm'].includes(msg?.type))return;
  quick(msg,sender).then(reply,e=>reply({ok:false,error:String(e.message||e)}));return true;
 });
-function cleanup(id){reviews.delete(id);session.remove('capture:'+id);}
-chrome.tabs.onRemoved.addListener(cleanup);chrome.tabs.onUpdated.addListener((id,c)=>{if(c.status==='loading'||c.url)cleanup(id);});
+function cleanup(id){reviews.delete(id);chatTabs.delete(id);session.remove('capture:'+id);}
+chrome.tabs.onRemoved.addListener(cleanup);chrome.tabs.onUpdated.addListener(async(id,c,t)=>{if(c.status!=='loading'&&!c.url)return;const key='capture:'+id,{identity,pending}=(await session.get(key))[key]||{};
+ // Chat sites report 'loading' while they update themselves, so there only a new address ends a capture.
+ if(samePdf(identity,t.url)||(samePage(identity,t.url)&&(c.url||pending||chatTabs.has(id))))return;cleanup(id);});

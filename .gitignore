@@ -31,3 +31,6 @@ dist/
 .idea/
 .DS_Store
 *~
+
+# Personal tools, never published (any folder named "personal")
+personal/

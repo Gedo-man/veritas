@@ -12,6 +12,7 @@
  */
 
 import { buildPayload, lineage, newNode, resolveAnchor } from './model.js';
+import { routePage } from './router.js';
 
 const session = chrome.storage.session;
 const local = chrome.storage.local;
@@ -32,6 +33,19 @@ export function pageIdentity(url) {
 
     return u.origin + u.pathname + u.search
         + (/^#(?:\/|!)/.test(u.hash) ? u.hash : '');
+}
+
+/**
+ * True when a PDF tab still shows the PDF with this identity. Its capture stays valid
+ * after a reload, which is how we jump to another page in Chrome's PDF viewer.
+ */
+export function samePdf(identity, url) {
+    return samePage(identity, url) && routePage(url).kind === 'pdf';
+}
+
+/** True when the address still belongs to this page, e.g. after clicking a "#section" link. */
+export function samePage(identity, url) {
+    return !!identity && /^https?:/.test(url || '') && pageIdentity(url) === identity;
 }
 
 /**

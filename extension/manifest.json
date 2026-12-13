@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Doubt Bot",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "minimum_chrome_version": "116",
   "description": "User-triggered page-anchored learning branches.",
   "permissions": [

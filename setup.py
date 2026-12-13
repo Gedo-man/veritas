@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Register Doubt Bot's native host for Chrome, Chromium and Edge on Linux or Windows.
+"""Register veritas's native host for Chrome, Chromium and Edge on Linux or Windows.
 
     python setup.py                      # works out the extension ID itself
     python setup.py --extension-id ID    # use the ID shown on the extensions page
@@ -23,13 +23,14 @@ from urllib.request import Request, urlopen
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from backend import paths  # noqa: E402
 
-HOST_NAME = 'com.doubtbot.backend'
+HOST_NAME = 'com.veritas.backend'
+OLD_HOST_NAME = 'com.doubtbot.backend'   # before the rename; removed by setup and --uninstall
 GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models'
 # On Windows each browser finds native hosts through a per-user registry key.
 WINDOWS_KEYS = {
-    'chrome': rf'Software\Google\Chrome\NativeMessagingHosts\{HOST_NAME}',
-    'chromium': rf'Software\Chromium\NativeMessagingHosts\{HOST_NAME}',
-    'edge': rf'Software\Microsoft\Edge\NativeMessagingHosts\{HOST_NAME}',
+    'chrome': r'Software\Google\Chrome\NativeMessagingHosts',
+    'chromium': r'Software\Chromium\NativeMessagingHosts',
+    'edge': r'Software\Microsoft\Edge\NativeMessagingHosts',
 }
 # On Linux each browser reads manifests from its own config directory.
 LINUX_DIRS = {'chrome': 'google-chrome', 'chromium': 'chromium', 'edge': 'microsoft-edge'}
@@ -57,7 +58,8 @@ def windows_launcher(python, host):
 
 def register_windows(manifest):
     import winreg
-    for browser, subkey in WINDOWS_KEYS.items():
+    for browser, parent in WINDOWS_KEYS.items():
+        subkey = rf'{parent}\{HOST_NAME}'
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, subkey) as key:
             winreg.SetValueEx(key, '', 0, winreg.REG_SZ, str(manifest))
         print(f'  {browser}: HKCU\\{subkey}')
@@ -65,17 +67,17 @@ def register_windows(manifest):
 
 def windows_files():
     native = paths.config_dir() / 'native-host'
-    return native / f'{HOST_NAME}.json', native / 'doubtbot-host.bat'
+    return native / f'{HOST_NAME}.json', native / 'veritas-host.bat'
 
 
 def linux_config():
     return Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config')))
 
 
-def linux_manifests(installed_only=True):
+def linux_manifests(installed_only=True, host_name=HOST_NAME):
     """{browser: manifest path}; only installed browsers, or Chrome if none is found."""
     config = linux_config()
-    paths = {b: config / d / 'NativeMessagingHosts' / f'{HOST_NAME}.json'
+    paths = {b: config / d / 'NativeMessagingHosts' / f'{host_name}.json'
              for b, d in LINUX_DIRS.items()}
     if not installed_only:
         return paths
@@ -83,19 +85,58 @@ def linux_manifests(installed_only=True):
     return found or {'chrome': paths['chrome']}
 
 
-def uninstall(windows):
+def unregister(windows, host_name, files):
+    """Remove one host name from every browser, and the given files."""
     if windows:
         import winreg
-        for subkey in WINDOWS_KEYS.values():
+        for parent in WINDOWS_KEYS.values():
             try:
-                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, subkey)
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, rf'{parent}\{host_name}')
             except FileNotFoundError:
                 pass
-        files = windows_files()
-    else:
-        files = linux_manifests(installed_only=False).values()
     for path in files:
         path.unlink(missing_ok=True)
+
+
+def remove_old_host(windows):
+    """Remove the registration made under the old name, with its backups."""
+    if windows:
+        native = paths.old_config_dir() / 'native-host'
+        manifests = [native / f'{OLD_HOST_NAME}.json']
+        files = [native / 'doubtbot-host.bat']
+    else:
+        manifests = linux_manifests(installed_only=False, host_name=OLD_HOST_NAME).values()
+        files = []
+    files = [*files, *manifests, *(m.with_suffix('.json.previous') for m in manifests)]
+    unregister(windows, OLD_HOST_NAME, files)
+    if windows:
+        remove_if_empty(native)
+        remove_if_empty(native.parent)
+
+
+def remove_if_empty(folder):
+    try:
+        folder.rmdir()
+    except OSError:
+        pass   # missing, or still holds other files
+
+
+def move_old_key():
+    """Bring the Gemini key over from a folder of the old name."""
+    key = paths.config_dir() / 'gemini.key'
+    old = next((p for p in paths.old_keys() if p.is_file()), None)
+    if key.exists() or not old:
+        return
+    key.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    shutil.move(old, key)
+    remove_if_empty(old.parent)
+    print(f'Gemini key moved to {key}')
+
+
+def uninstall(windows):
+    files = windows_files() if windows else linux_manifests(installed_only=False).values()
+    unregister(windows, HOST_NAME, files)
+    remove_old_host(windows)
     print('Native host removed. The Gemini key, if any, was kept.')
 
 
@@ -160,7 +201,7 @@ def is_extension_installed(extension_id, windows):
                 try:
                     data = json.loads(path.read_text(encoding='utf-8'))
                     if extension_id in data.get('extensions', {}).get('settings', {}):
-                        print(f'Doubt Bot found in browser profile: {profile}')
+                        print(f'veritas found in browser profile: {profile}')
                         return True
                 except (OSError, ValueError, TypeError, AttributeError):
                     print(f'Could not inspect: {path}')
@@ -176,7 +217,7 @@ def check_extension(extension_dir, extension_id, windows):
     if is_extension_installed(extension_id, windows):
         print('Existing extension retained.')
         return
-    print('\nDoubt Bot is not loaded in a browser yet.')
+    print('\nveritas is not loaded in a browser yet.')
     print('1. Open chrome://extensions (edge://extensions in Edge).')
     print('2. Enable Developer mode and click Load unpacked.')
     print(f'3. Select: {extension_dir}')
@@ -232,7 +273,7 @@ def validate_gemini_key(key):
 
 
 def store_key():
-    """Keep a working key (current or V0 location), else ask for a validated one."""
+    """Keep a working key (current or old location), else ask for a validated one."""
     existing = [p for p in paths.key_candidates() if p.is_file()]
     if existing:
         existing[0].chmod(0o600)
@@ -296,12 +337,13 @@ def main(argv=None):
     else:
         launcher = host
         targets = linux_manifests()
-    payload = {'name': HOST_NAME, 'description': 'Doubt Bot native backend',
+    payload = {'name': HOST_NAME, 'description': 'veritas native backend',
                'path': str(launcher), 'type': 'stdio',
                'allowed_origins': [f'chrome-extension://{extension_id}/']}
     targets = {b: m for b, m in targets.items() if confirm_replace(m, payload)}
     if not targets:
         raise SystemExit('No changes made.')
+    move_old_key()
     store_key()
     if windows:
         # Pin the interpreter running setup.py; .bat needs CRLF line endings.
@@ -315,8 +357,9 @@ def main(argv=None):
             print(f'  {browser}: {manifest}')
     if windows:
         register_windows(manifest)
+    remove_old_host(windows)
     check_extension(extension_dir, extension_id, windows)
-    print('Doubt Bot setup completed. Reload the extension, refresh a webpage, and test Mock.')
+    print('veritas setup completed. Reload the extension, refresh a webpage, and test Mock.')
 
 
 if __name__ == '__main__':

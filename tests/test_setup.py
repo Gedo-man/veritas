@@ -15,10 +15,10 @@ sys.path.insert(0, str(ROOT))
 import setup  # noqa: E402
 
 EXT_ID = 'a' * 32
-CHROME_KEY = r'Software\Google\Chrome\NativeMessagingHosts\com.doubtbot.backend'
+CHROME_KEY = r'Software\Google\Chrome\NativeMessagingHosts\com.veritas.backend'
 ALL_KEYS = {CHROME_KEY,
-            r'Software\Chromium\NativeMessagingHosts\com.doubtbot.backend',
-            r'Software\Microsoft\Edge\NativeMessagingHosts\com.doubtbot.backend'}
+            r'Software\Chromium\NativeMessagingHosts\com.veritas.backend',
+            r'Software\Microsoft\Edge\NativeMessagingHosts\com.veritas.backend'}
 
 
 class FakeRegistry:
@@ -93,7 +93,7 @@ class WindowsInstall(unittest.TestCase):
         self.assertEqual(set(self.registry.store), ALL_KEYS)
         self.assertEqual(len(set(self.registry.store.values())), 1)  # one shared manifest
         manifest = Path(self.registry.store[CHROME_KEY])
-        self.assertEqual(manifest, self.tmp / 'Roaming/DoubtBot/native-host/com.doubtbot.backend.json')
+        self.assertEqual(manifest, self.tmp / 'Roaming/veritas/native-host/com.veritas.backend.json')
         payload = json.loads(manifest.read_text())
         self.assertEqual(payload['allowed_origins'], [f'chrome-extension://{EXT_ID}/'])
         launcher = Path(payload['path'])
@@ -120,7 +120,7 @@ class WindowsInstall(unittest.TestCase):
         self.install(key='k3y')
         manifest = Path(self.registry.store[CHROME_KEY])
         launcher = Path(json.loads(manifest.read_text())['path'])
-        key = self.tmp / 'Roaming/DoubtBot/gemini.key'
+        key = self.tmp / 'Roaming/veritas/gemini.key'
         self.assertEqual(key.read_text(), 'k3y\n')
         setup.main(['--uninstall'])
         self.assertEqual(self.registry.store, {})
@@ -129,7 +129,7 @@ class WindowsInstall(unittest.TestCase):
         self.assertTrue(key.is_file())
         setup.main(['--uninstall'])  # nothing left to remove: still succeeds
 
-    def test_v0_key_location_is_kept_and_read_by_host(self):
+    def test_v0_key_is_moved_and_read_by_host(self):
         legacy = self.tmp / 'home/.config/doubtbot/gemini.key'
         legacy.parent.mkdir(parents=True)
         legacy.write_text('old-key\n')
@@ -139,13 +139,25 @@ class WindowsInstall(unittest.TestCase):
 
         with patch('builtins.input', return_value=EXT_ID), patch('getpass.getpass', no_prompt):
             setup.main([])
-        self.assertFalse((self.tmp / 'Roaming/DoubtBot/gemini.key').exists())
+        self.assertFalse(legacy.exists())
+        self.assertEqual((self.tmp / 'Roaming/veritas/gemini.key').read_text(), 'old-key\n')
         sys.modules.pop('backend.native_host', None)
         from backend import native_host
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop('GEMINI_API_KEY', None)
             native_host.load_credentials()
             self.assertEqual(os.environ['GEMINI_API_KEY'], 'old-key')
+
+    def test_old_name_is_cleaned_up(self):
+        old_keys = {key.replace('veritas', 'doubtbot') for key in ALL_KEYS}
+        self.registry.store.update(dict.fromkeys(old_keys, 'old.json'))
+        native = self.tmp / 'Roaming/DoubtBot/native-host'
+        native.mkdir(parents=True)
+        for name in ('com.doubtbot.backend.json', 'doubtbot-host.bat'):
+            (native / name).write_text('old')
+        self.install()
+        self.assertEqual(set(self.registry.store), ALL_KEYS)
+        self.assertFalse(native.parent.exists())
 
     def test_extension_id_option_is_validated(self):
         with self.assertRaises(SystemExit):
@@ -172,7 +184,7 @@ class LinuxInstall(unittest.TestCase):
             p.stop()
 
     def manifest(self, browser_dir):
-        return self.config / browser_dir / 'NativeMessagingHosts/com.doubtbot.backend.json'
+        return self.config / browser_dir / 'NativeMessagingHosts/com.veritas.backend.json'
 
     def test_defaults_to_chrome_when_no_browser_found(self):
         setup.main(['--extension-id', EXT_ID])
@@ -192,10 +204,30 @@ class LinuxInstall(unittest.TestCase):
     def test_key_goes_under_xdg_config_home(self):
         with patch('getpass.getpass', return_value='k3y'):
             setup.main(['--extension-id', EXT_ID])
-        self.assertEqual((self.config / 'doubtbot/gemini.key').read_text(), 'k3y\n')
+        self.assertEqual((self.config / 'veritas/gemini.key').read_text(), 'k3y\n')
+
+    def test_old_name_is_cleaned_up_and_key_moved(self):
+        old_key = self.config / 'doubtbot/gemini.key'
+        setup.write_private(old_key, 'k3y\n')
+        native = self.manifest('google-chrome').parent
+        for name in ('com.doubtbot.backend.json', 'com.doubtbot.backend.json.previous', 'com.other.json'):
+            setup.write_private(native / name, '{}')
+        setup.main(['--extension-id', EXT_ID])
+        self.assertEqual(sorted(p.name for p in native.iterdir()),
+                         ['com.other.json', 'com.veritas.backend.json'])
+        self.assertEqual((self.config / 'veritas/gemini.key').read_text(), 'k3y\n')
+        self.assertFalse(old_key.parent.exists())
+
+    def test_old_key_does_not_replace_a_newer_one(self):
+        old_key, key = self.config / 'doubtbot/gemini.key', self.config / 'veritas/gemini.key'
+        setup.write_private(old_key, 'old\n')
+        setup.write_private(key, 'new\n')
+        setup.main(['--extension-id', EXT_ID])
+        self.assertEqual(key.read_text(), 'new\n')
+        self.assertTrue(old_key.exists())
 
     def test_declined_replacement_keeps_foreign_manifest(self):
-        other = {'name': 'com.doubtbot.backend', 'path': '/elsewhere'}
+        other = {'name': 'com.veritas.backend', 'path': '/elsewhere'}
         setup.write_private(self.manifest('google-chrome'), json.dumps(other))
         with patch('builtins.input', return_value='n'), self.assertRaises(SystemExit):
             setup.main(['--extension-id', EXT_ID])
@@ -226,7 +258,7 @@ class GeminiKey(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.patches = [patch.object(setup.paths, 'config_dir', return_value=self.tmp / 'cfg'),
-                        patch.object(setup.paths, 'legacy_key', return_value=self.tmp / 'v0.key'),
+                        patch.object(setup.paths, 'old_keys', return_value=[self.tmp / 'v0.key']),
                         patch('builtins.print')]
         for p in self.patches:
             p.start()

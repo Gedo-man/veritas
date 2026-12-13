@@ -488,7 +488,7 @@ async function checkProvider() {
     light.dataset.health = 'checking';
 
     const health = await navigator.locks.request(
-        'doubtbot-provider-health',
+        'veritas-provider-health',
         async () => {
             const {geminiHealth} = await session.get('geminiHealth');
 
@@ -498,7 +498,7 @@ async function checkProvider() {
 
             try {
                 const response = await chrome.runtime.sendNativeMessage(
-                    'com.doubtbot.backend',
+                    'com.veritas.backend',
                     {
                         message: 'provider-health',
                         provider: 'gemini'
@@ -596,7 +596,7 @@ async function clearPage() {
     if (!pageKey || !confirm('Delete all conversations for this page?')) return;
     const savedKey = pageKey.replace('qa:unsaved:', 'qa:');
     const temporaryKey = savedKey.replace('qa:', 'qa:unsaved:');
-    await navigator.locks.request('doubtbot-storage', async () => {
+    await navigator.locks.request('veritas-storage', async () => {
         await local.remove([savedKey, temporaryKey]);
         const empty = () => ({nodes: {}, parent: null, revision: crypto.randomUUID()});
         await session.set({[savedKey]: empty(), [temporaryKey]: empty()});
@@ -608,7 +608,7 @@ async function clearPage() {
 
 async function clearAll() {
     if (!confirm('Delete all extension Q&A, captures?')) return;
-    await navigator.locks.request('doubtbot-storage', async () => {
+    await navigator.locks.request('veritas-storage', async () => {
         for (const storage of [local, session]) {
             const keys = Object.keys(await storage.get(null));
             await storage.remove(keys.filter(k => k.startsWith('qa:') || k.startsWith('capture:')));
@@ -669,7 +669,7 @@ $('modelChoice').onclick = () => {
 $('unsaved').onchange = async () => {
     try {
         const enabled = $('unsaved').checked;
-        await navigator.locks.request('doubtbot-storage', () => session.set({dbUnsavedSession: enabled}));
+        await navigator.locks.request('veritas-storage', () => session.set({dbUnsavedSession: enabled}));
     } catch (error) { report(error); reload(); }
 };
 chrome.storage.onChanged.addListener((changes, area) => {

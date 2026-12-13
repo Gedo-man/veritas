@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Doubt Bot",
+  "name": "veritas",
   "version": "0.4.0",
   "minimum_chrome_version": "116",
   "description": "User-triggered page-anchored learning branches.",
@@ -18,7 +18,7 @@
     "type": "module"
   },
   "action": {
-    "default_title": "Capture page or selection for Contextual QA"
+    "default_title": "Capture page or selection for veritas"
   },
   "side_panel": {
     "default_path": "panel.html"

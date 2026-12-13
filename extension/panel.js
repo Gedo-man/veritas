@@ -1,5 +1,5 @@
 /** Side-panel controller. The selected node identifies the active branch. */
-import {requestAnswer, pageKey as makePageKey, pageIdentity, samePdf, sameAnchor, appendAnswer, readTree} from './conversation.js';
+import {requestAnswer, FREE_KEY, tabKey, pageIdentity, samePdf, sameAnchor, appendAnswer, readTree} from './conversation.js';
 import {lineage, buildPayload, resolveAnchor} from './model.js';
 import {renderGraph, hidePreview} from './graph-view.js';
 import {routePage} from './router.js';
@@ -118,8 +118,8 @@ async function load() {
     const [current] = await chrome.tabs.query({active: true, currentWindow: true});
     const captureKey = 'capture:' + current?.id;
     const settings = await session.get([captureKey, 'dbUnsavedSession']);
-    const supported = Boolean(current?.url && !current.incognito && /^https?:/.test(current.url));
-    const key = supported ? await makePageKey(current.url) : null;
+    const key = await tabKey(current);
+    const supported = Boolean(key && key !== FREE_KEY);   // a page we can capture
     const data = key ? (await readTree(key)).data : {nodes: {}, parent: null};
     if (g !== generation) return;
 
@@ -166,7 +166,8 @@ async function load() {
         await readPdfTab(current);
         return;
     }
-    if (!supported) status('Open a supported reading webpage.');
+    if (key === FREE_KEY) status('Free chat: temporary, no page attached.');
+    else if (!supported) status('Open a supported reading webpage.');
     else if (snapshot?.pagesRead < snapshot?.pageCount) status(`Long PDF: read pages 1–${snapshot.pagesRead} of ${snapshot.pageCount}.`);
     else if (snapshot?.chat && snapshot.truncated) status('Very long chat: the oldest messages were left out.');
     else if (snapshot?.chat && !snapshot.chat.complete) status(`Read ${snapshot.chat.messages} loaded messages. To add older ones, scroll up and press C again.`);
@@ -223,7 +224,7 @@ function renderMap() {
     $('emptyState').hidden = count !== 0 || active;
     $('graphPanel').dataset.mode = active ? 'thread' : 'home';
     const roots = Object.values(nodes).filter(n => !n.parent).length;
-    const label = $('unsaved').checked ? 'Temporary' : 'Conversations';
+    const label = $('unsaved').checked || pageKey === FREE_KEY ? 'Temporary' : 'Conversations';
     $('graphTitle').textContent = `${label} · ${roots} thread${roots === 1 ? '' : 's'}, ${count} question${count === 1 ? '' : 's'}`;
     $('question').placeholder = active ? 'Ask a follow-up (branches from the selected question)…' : 'Start a new conversation…';
     const shown = renderGraph($('tree'), {
@@ -374,7 +375,7 @@ async function submit() {
         previousAnchor = null;
         picked = null;
         $('question').value = '';
-        status('Answer received and saved.', 'ready');
+        status(request.key === FREE_KEY ? 'Answer received.' : 'Answer received and saved.', 'ready');
     } catch (error) {
         report(error);
     } finally {
@@ -474,7 +475,7 @@ function renderReview(request) {
 
 }
 
-// Provider availability is checked once per browser session.
+// Once Gemini answers, it is not checked again this session. A failure is checked again next time.
 async function checkProvider() {
     const light = $('providerHealth');
 
@@ -491,7 +492,7 @@ async function checkProvider() {
         async () => {
             const {geminiHealth} = await session.get('geminiHealth');
 
-            if (geminiHealth) return geminiHealth;
+            if (geminiHealth?.ok) return geminiHealth;
 
             let result;
 

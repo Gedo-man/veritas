@@ -68,6 +68,15 @@ export async function pageKey(url) {
     ).join('');
 }
 
+/** Storage key of the free chat: plain questions asked without a page. Session storage only. */
+export const FREE_KEY = 'qa:free';
+
+/** Key of the conversations shown for a tab: its page, else the free chat; null = not available. */
+export async function tabKey(tab) {
+    if (!tab || tab.incognito) return null;
+    return /^https?:/.test(tab.url || '') ? pageKey(tab.url) : FREE_KEY;
+}
+
 
 // ============================================================
 // 2. CONVERSATION STORAGE
@@ -261,10 +270,11 @@ export async function appendAnswer({
 
             // Automatically retain every successful Q&A.
             
-            const temporary = key.startsWith('qa:unsaved:');
+            const free = key === FREE_KEY;   // always temporary, whatever the saving mode
+            const temporary = free || key.startsWith('qa:unsaved:');
             const mode = await session.get('dbUnsavedSession');
 
-            if (temporary !== Boolean(mode.dbUnsavedSession))
+            if (!free && temporary !== Boolean(mode.dbUnsavedSession))
                 throw Error('Storage mode changed. Review again.');
 
             if (!temporary) {

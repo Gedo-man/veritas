@@ -1,9 +1,10 @@
 import {capturePage} from './capture.js';
+import {routePage} from './router.js';
 import {pageKey,pageIdentity,readTree,requestAnswer,appendAnswer,matchingNodes,thread,prepareQuick,canonicalJSON} from './conversation.js';
 const session=chrome.storage.session;
 const reviews=new Map(), running=new Set();
 chrome.storage.onChanged.addListener((changes,area)=>{if(area==='session'&&Object.keys(changes).some(k=>k.startsWith('qa:'))){chrome.tabs.query({}).then(tabs=>{for(const tab of tabs)if(tab.id)chrome.tabs.sendMessage(tab.id,{type:'db-refresh-anchors'},{frameId:0}).catch(()=>{});}).catch(()=>{});}});
-async function snapshot(id,incognito,guardOnly=false){if(incognito)throw Error('Incognito capture is disabled.');const [r]=await chrome.scripting.executeScript({target:{tabId:id},func:capturePage,args:[guardOnly]});return r.result;}
+async function snapshot(id,incognito,guardOnly=false){if(incognito)throw Error('Incognito capture is disabled.');const route=routePage((await chrome.tabs.get(id)).url);if(route.kind!=='web')throw Error(route.why);const [r]=await chrome.scripting.executeScript({target:{tabId:id},func:capturePage,args:[guardOnly]});return r.result;}
 async function capture(id,{draft,activate=false,incognito=false,resume}={}){
  const key='capture:'+id,request=crypto.randomUUID();await session.set({[key]:{pending:true,request}});
  const current=async()=> (await session.get(key))[key]?.request===request;

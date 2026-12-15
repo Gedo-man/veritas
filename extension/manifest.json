@@ -9,6 +9,7 @@
     "scripting",
     "sidePanel",
     "storage",
+    "unlimitedStorage",
     "nativeMessaging",
     "tabs",
     "contextMenus"

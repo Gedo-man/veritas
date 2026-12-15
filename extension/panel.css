@@ -92,6 +92,7 @@ header #page { display: block; margin: 0 0 0 8px; }
 .question-composer { position: sticky; bottom: 0; margin-top: 12px; background: Canvas; padding: 10px 0; }
 .composer-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .model-switch { display: flex; align-items: center; gap: 8px; margin-right: auto; }
+#readerChoice { order: 1; margin: 0; padding: 4px 8px; font-size: 11px; }   /* second row, under the model */
 #providerHealth { width: 12px; height: 12px; border-radius: 50%; background: #888; }
 #providerHealth[data-health="online"], #statusBar[data-state="ready"] #statusLight { background: #22c55e; }
 #providerHealth[data-health="checking"], #statusBar[data-state="busy"] #statusLight { background: #eab308; }

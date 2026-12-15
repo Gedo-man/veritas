@@ -3,6 +3,8 @@ import {routePage} from './router.js';
 import {withChat} from './chat-blocks.js';
 import {buildBlocks} from './pdf-blocks.js';
 import {setupMenu} from './menu.js';
+import {saveCapture,isChatSite} from './captures.js';
+import {readWithDefuddle,loadWholeChat,toBlocks,toMeta} from './defuddle-reader.js';
 setupMenu();
 import {pageKey,pageIdentity,samePdf,samePage,readTree,requestAnswer,appendAnswer,matchingNodes,thread,prepareQuick,canonicalJSON} from './conversation.js';
 const session=chrome.storage.session;
@@ -15,13 +17,33 @@ function withPdfText(s){if(!s?.pdfPages)return s;const {pdfPages,...rest}=s;cons
 // Both need the personal add-ons personal/chat-reader.js and personal/chat-scroll.js (git-ignored, not published).
 // Without them the injection fails quietly and the page is captured like any other.
 const chatTabs=new Set();   // tabs whose page the personal chat reader reads
-async function addChat(s,id,fullChat,previous){const [r]=await chrome.scripting.executeScript({target:{tabId:id},files:['personal/chat-reader.js']}).catch(()=>[]);const site=r?.result;if(!site){chatTabs.delete(id);return s;}chatTabs.add(id);if(fullChat)await chrome.scripting.executeScript({target:{tabId:id},files:['personal/chat-scroll.js']}).catch(()=>{});const [c]=await chrome.scripting.executeScript({target:{tabId:id},func:readChat,args:[site,fullChat]});return withChat(s,c.result,previous);}
+async function addChat(s,id,fullChat){
+ const [r]=await chrome.scripting.executeScript({target:{tabId:id},files:['personal/chat-reader.js']}).catch(()=>[]);
+ const site=r?.result;if(!site){chatTabs.delete(id);return s;}chatTabs.add(id);
+ if(fullChat)await chrome.scripting.executeScript({target:{tabId:id},files:['personal/chat-scroll.js']}).catch(()=>{});
+ const [{result:chat}]=await chrome.scripting.executeScript({target:{tabId:id},func:readChat,args:[site,fullChat]});
+ const result=withChat(s,chat);   // only what this read saw: nothing is added from an earlier capture
+ if(fullChat&&!chat.complete)result.note=chat.windows.length?'Scrolling stopped before the whole chat was read. Press Shift + C again and leave the page alone until it finishes.':'No chat messages found, so the page was captured like a normal page.';
+ return result;
+}
+// Optional second reader, chosen in the panel: replace the page's blocks by what defuddle finds.
+async function addDefuddle(s,id,fullChat){
+ const run=async what=>(await chrome.scripting.executeScript({target:{tabId:id},...what}))[0]?.result;
+ const chat=isChatSite(s.url);if(chat)chatTabs.add(id);else chatTabs.delete(id);
+ const loaded=chat&&fullChat?await run({files:['personal/chat-scroll.js']}).then(()=>run({func:loadWholeChat})).catch(()=>null):null;
+ const page=await run({files:['vendor/defuddle.js']}).then(()=>run({func:readWithDefuddle})).catch(()=>null);
+ const read=toBlocks(page?.items||[]);
+ if(!read.blocks.length)return {...s,note:'Defuddle found no text here, so the veritas reader was used.'};
+ return {...s,...read,meta:toMeta(page),...(loaded===false?{note:'Scrolling stopped before the whole chat was loaded. Press Shift + C again and leave the page alone until it finishes.'}:{})};
+}
+const addReader=async(...args)=>(await chrome.storage.local.get('reader')).reader==='defuddle'?addDefuddle(...args):addChat(...args);
 const readChat=(site,full)=>globalThis.__veritasReadChat(site,full);   // runs in the page, after personal/chat-reader.js
 async function capture(id,{draft,activate=false,incognito=false,resume,fullChat=false}={}){
- const key='capture:'+id,request=crypto.randomUUID(),old=(await session.get(key))[key];if(fullChat)readingChat.set(id,request);
+ const key='capture:'+id,request=crypto.randomUUID();if(fullChat)readingChat.set(id,request);
  const current=async()=> (await session.get(key))[key]?.request===request;
- try{const initial=await chrome.tabs.get(id);const identity=pageIdentity(initial.url);await session.set({[key]:{pending:true,request,identity}});const s=await addChat(await snapshot(id,incognito),id,fullChat,old?.identity===identity?old.snapshot:null);if(pageIdentity((await chrome.tabs.get(id)).url)!==identity)throw Error('Page changed during capture.');if(draft!==undefined&&!s.anchor)throw Error('Select text again before opening the panel.');if(!await current())throw Error('Page changed during capture.');
- await session.set({[key]:{snapshot:s,identity,request,at:Date.now(),...(draft!==undefined?{draft,resume}: {})}});
+ try{const initial=await chrome.tabs.get(id);const identity=pageIdentity(initial.url);await session.set({[key]:{pending:true,full:fullChat,request,identity}});
+ const s=await addReader(await snapshot(id,incognito),id,fullChat);if(pageIdentity((await chrome.tabs.get(id)).url)!==identity)throw Error('Page changed during capture.');if(draft!==undefined&&!s.anchor)throw Error('Select text again before opening the panel.');if(!await current())throw Error('Page changed during capture.');
+ await session.set({[key]:{snapshot:s,identity,request,at:Date.now(),...(draft!==undefined?{draft,resume}: {})}});await saveCapture(identity,s);   // one per page address: replaces the earlier one
  if(activate)await chrome.scripting.executeScript({target:{tabId:id},files:['selection-ui.js']});return {ok:true};
  }catch(e){const latest=(await session.get(key))[key]?.request;if(latest&&latest!==request)return {ok:false,superseded:true};   // a newer capture took over
   if(latest)await session.set({[key]:{request,error:String(e.message||e)}});return {ok:false,error:String(e.message||e)};

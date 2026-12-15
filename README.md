@@ -133,6 +133,18 @@ pass a folder to save screenshots):
     CHROMIUM_PATH=/path/to/chrome python3 tests/browser_selection.py
     CHROMIUM_PATH=/path/to/chrome python3 tests/browser_panel.py shots/
 
+## Third-party code
+
+Bundled unchanged in `extension/vendor/`:
+
+| Library | License | Author | License file |
+|---------|---------|--------|--------------|
+| [pdf.js](https://github.com/mozilla/pdf.js) | Apache-2.0 | Mozilla | `extension/vendor/pdfjs-LICENSE.txt` |
+| [defuddle](https://github.com/kepano/defuddle) 0.19.13 | MIT | Steph Ango (kepano) | `extension/vendor/defuddle-LICENSE.txt` |
+
+defuddle is an optional second page reader: switch with the
+**Reader** button in the side panel, then capture again.
+
 ## Release
 
 v0.1.0 — veritas for Windows and Linux on Chromium-based browsers.

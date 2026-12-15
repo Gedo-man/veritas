@@ -72,3 +72,67 @@ test('a long chat read survives page events and a toolbar click; a second read e
  await chrome.tabs.onUpdated.fn(1,{url:'https://claude.ai/chat/3',status:'loading'},{...tab,url:'https://claude.ai/chat/3'});assert.equal(await stored(),undefined);
  chrome.scripting.executeScript=original;chrome.tabs.get=get;chrome.sidePanel=open;
 });
+
+// A chat site where the test decides which messages are on screen: {key: text}.
+async function chatSite(run){
+ const original=chrome.scripting.executeScript,get=chrome.tabs.get;
+ const page={shown:{},reads:[],onRead:()=>{}};
+ chrome.tabs.get=async()=>({id:1,url,active:true,incognito:false,status:'complete'});
+ chrome.scripting.executeScript=async o=>{if(o.files?.[0]==='personal/chat-reader.js')return [{result:'chatgpt'}];if(o.files)return [];if(o.func?.name!=='readChat')return [{result:{url,blocks:[],anchor:null}}];
+  page.reads.push(o.args[1]);await page.onRead();const keys=Object.keys(page.shown);
+  return [{result:{messages:Object.fromEntries(keys.map(k=>[k,{role:'user',pieces:[{kind:'p',text:page.shown[k],selector:'s'}]}])),windows:keys.length?[keys]:[],complete:o.args[1]&&!page.interrupted}}];};
+ const press=full=>new Promise(resolve=>onMessage.fn({type:'db-panel-capture',tabId:1,url,full:!!full},{id:'test-id',url:'chrome-extension://test-id/panel.html'},resolve));
+ const stored=async()=>(await session.get('capture:1'))['capture:1'];
+ const {loadCapture}=await import('../extension/captures.js');
+ const saved=async u=>(await loadCapture(pageIdentity(u)))?.snapshot.blocks.map(b=>b.text);
+ const goTo=async u=>{url=u;await chrome.tabs.onUpdated.fn(1,{url},{id:1,url});};
+ try{await run({page,press,stored,saved,goTo});}finally{chrome.tabs.onRemoved.fn(1);chrome.scripting.executeScript=original;chrome.tabs.get=get;}
+}
+test('chat A, chat B, back to A: each saved capture holds only its own text, also when message keys repeat',()=>chatSite(async({page,press,stored,saved,goTo})=>{
+ const a='https://chatgpt.com/c/a',b='https://chatgpt.com/c/b';
+ const A={'turn-1':'Question A','turn-2':'Answer A'},B={'turn-1':'Question B','turn-2':'Answer B','turn-3':'More B'};
+ for(const full of [false,true]){
+  for(const [u,shown] of [[a,A],[b,B],[a,A]]){await goTo(u);page.shown=shown;assert.deepEqual(await press(full),{ok:true});assert.deepEqual(await saved(u),Object.values(shown));}
+  assert.deepEqual(await saved(b),Object.values(B));
+ }
+ await chrome.tabs.onRemoved.fn(1);assert.equal(await stored(),undefined);   // tab closed
+ assert.deepEqual(await saved(a),Object.values(A));                          // still saved
+}));
+test('a second capture of the same link replaces the first, nothing is merged',()=>chatSite(async({page,press,saved,goTo})=>{
+ const u='https://chatgpt.com/c/same';await goTo(u);
+ page.shown={m1:'one',m2:'two'};await press(true);assert.deepEqual(await saved(u),['one','two']);
+ page.shown={m2:'two',m3:'three'};await press();assert.deepEqual(await saved(u),['two','three']);
+ // C pressed too early: the old text is under this link until the next C.
+ page.shown={x1:'Other chat'};await press();page.shown={m3:'three'};await press();assert.deepEqual(await saved(u),['three']);
+}));
+test('Shift+C says that it is running, and whether it was interrupted',()=>chatSite(async({page,press,stored,goTo})=>{
+ await goTo('https://chatgpt.com/c/full');page.shown={f1:'old',f2:'new'};
+ let during;page.onRead=async()=>{during=await stored();};
+ assert.deepEqual(await press(true),{ok:true});assert.deepEqual(page.reads,[true]);
+ assert.equal(during.pending,true);assert.equal(during.full,true);assert.equal((await stored()).snapshot.note,undefined);
+ page.interrupted=true;await press(true);assert.match((await stored()).snapshot.note,/Scrolling stopped/);
+}));
+test('a chat without its own link (new or temporary) is captured but not saved',()=>chatSite(async({page,press,stored,saved,goTo})=>{
+ await goTo('https://chatgpt.com/?temporary-chat=true');page.shown={x1:'First'};await press();page.shown={x2:'Second'};await press();
+ assert.deepEqual((await stored()).snapshot.blocks.map(b=>b.text),['Second']);assert.equal(await saved(url),undefined);
+}));
+test('the reader setting picks defuddle; without it defuddle is never loaded',async()=>{
+ const original=chrome.scripting.executeScript,get=chrome.tabs.get,ran=[];let items=[{kind:'h2',text:'Title'},{kind:'p',text:'From defuddle'}];
+ chrome.tabs.get=async()=>({id:1,url,active:true,incognito:false,status:'complete'});
+ chrome.scripting.executeScript=async o=>{ran.push(o.files?.[0]||o.func.name);if(o.files)return [{result:null}];
+  return [{result:{capturePage:{url,title:'Ours',anchor:null,blocks:[{id:'b0',kind:'p',text:'From veritas'}]},readWithDefuddle:{title:'Theirs',author:'Ada',items},loadWholeChat:true}[o.func.name]}];};
+ const press=async(full=false)=>{ran.length=0;assert.deepEqual(await new Promise(resolve=>onMessage.fn({type:'db-panel-capture',tabId:1,url,full},{id:'test-id',url:'chrome-extension://test-id/panel.html'},resolve)),{ok:true});return (await session.get('capture:1'))['capture:1'].snapshot;};
+ const {loadCapture}=await import('../extension/captures.js');
+ try{
+  url='https://study.example/reader';let s=await press();
+  assert.deepEqual(s.blocks.map(b=>b.text),['From veritas']);assert.equal(s.meta,undefined);assert.ok(!ran.includes('vendor/defuddle.js'));
+  await local.set({reader:'defuddle'});s=await press();
+  assert.deepEqual(ran,['capturePage','vendor/defuddle.js','readWithDefuddle','selection-ui.js']);
+  assert.deepEqual(s.blocks.map(b=>b.text),['Title','From defuddle']);assert.equal(s.title,'Ours');assert.equal(s.meta.author,'Ada');assert.equal(s.meta.reader,'defuddle');
+  // Chat sites: Shift+C scrolls first; our own chat reader does not run; a chat without its own link is not saved.
+  url='https://claude.ai/chat/9';await press(true);
+  assert.deepEqual(ran,['capturePage','personal/chat-scroll.js','loadWholeChat','vendor/defuddle.js','readWithDefuddle','selection-ui.js']);assert.ok(await loadCapture(url));
+  url='https://claude.ai/new';await press();assert.equal(await loadCapture(url),null);
+  items=[];url='https://study.example/empty';s=await press();assert.deepEqual(s.blocks.map(b=>b.text),['From veritas']);assert.match(s.note,/found no text/);
+ }finally{await local.remove('reader');chrome.tabs.onRemoved.fn(1);chrome.scripting.executeScript=original;chrome.tabs.get=get;}
+});

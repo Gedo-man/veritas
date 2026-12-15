@@ -5,6 +5,7 @@ import {renderGraph, hidePreview} from './graph-view.js';
 import {routePage} from './router.js';
 import {capturePage} from './capture.js';
 import {takeMenuRequest} from './menu.js';
+import {saveCapture, loadCapture, deleteCapture} from './captures.js';
 import {showInPage, openPdfAt, pdfHash} from './source.js';
 
 const $ = id => document.getElementById(id);
@@ -48,7 +49,7 @@ function invalidate() {
 
 function controls() {
     for (const id of ['question', 'review', 'askDirect']) $(id).disabled = busy || !pageKey;
-    for (const id of ['capture', 'modelChoice', 'unsaved', 'home']) {
+    for (const id of ['capture', 'modelChoice', 'readerChoice', 'unsaved', 'home']) {
         $(id).disabled = busy;
     }
     $('anchor').disabled = busy || !snapshot;
@@ -121,6 +122,11 @@ async function load() {
     const key = await tabKey(current);
     const supported = Boolean(key && key !== FREE_KEY);   // a page we can capture
     const data = key ? (await readTree(key)).data : {nodes: {}, parent: null};
+    const result = settings[captureKey];
+    const valid = supported && result?.snapshot &&
+        (result.identity || result.snapshot.url) === pageIdentity(current.url);
+    // No capture in this tab yet: use the one saved for this address (survives reloads and restarts).
+    const saved = supported && !valid ? await loadCapture(pageIdentity(current.url)) : null;
     if (g !== generation) return;
 
     const samePage = key === pageKey && current?.id === tab?.id;
@@ -139,12 +145,10 @@ async function load() {
     revision = data.revision;
     if (!nodes[parent]) parent = null;
     $('unsaved').checked = Boolean(settings.dbUnsavedSession);
-    const result = settings[captureKey];
-    const valid = supported && result?.snapshot &&
-        (result.identity || result.snapshot.url) === pageIdentity(current.url);
-    snapshot = valid ? {...result.snapshot, identity: pageIdentity(current.url)} : null;
+    const restored = valid ? result.snapshot : saved?.snapshot;
+    snapshot = restored ? {...restored, identity: pageIdentity(current.url)} : null;
 
-    const freshDraft = snapshot && result.request && result.request !== lastDraft && typeof result.draft === 'string';
+    const freshDraft = snapshot && result?.request && result.request !== lastDraft && typeof result.draft === 'string';
     if (freshDraft) {
         lastDraft = result.request;
         $('question').value = result.draft;
@@ -153,8 +157,8 @@ async function load() {
         previousAnchor = null;
     }
     // Text selected on the page when it was captured becomes the source.
-    if (snapshot && result.at !== lastCapture) {
-        lastCapture = result.at;
+    if (snapshot && result?.at !== lastCapture) {
+        lastCapture = result?.at;
         if (snapshot.anchor) picked = snapshot.anchor;
     }
     populateAnchors(freshDraft && snapshot.anchor ? snapshot.anchor.id : selected);
@@ -168,12 +172,17 @@ async function load() {
     }
     if (key === FREE_KEY) status('Free chat: temporary, no page attached.');
     else if (!supported) status('Open a supported reading webpage.');
+    // Before the saved capture's own messages: they would hide that a new capture is running.
+    else if (result?.pending) status(result.full ? 'Reading the whole chat… Leave the page alone until it finishes.' : 'Capturing…', 'busy');
+    else if (result?.error) status(result.error);
+    else if (snapshot?.note) status(snapshot.note);
     else if (snapshot?.pagesRead < snapshot?.pageCount) status(`Long PDF: read pages 1–${snapshot.pagesRead} of ${snapshot.pageCount}.`);
     else if (snapshot?.chat && snapshot.truncated) status('Very long chat: the oldest messages were left out.');
-    else if (snapshot?.chat && !snapshot.chat.complete) status(`Read ${snapshot.chat.messages} loaded messages. To add older ones, scroll up and press C again.`);
+    else if (snapshot?.chat && !snapshot.chat.complete) status(`Read ${snapshot.chat.messages} messages on screen. Press Shift+C to read the whole chat.`);
     else if (snapshot?.truncated) status('Very long page: only the first part was captured.');
+    else if (saved?.snapshot) status('Saved capture loaded. Press Capture to refresh it.');
     else if (snapshot || parent) status('');
-    else status(result?.error || (result?.pending ? 'Capturing…' : 'Page not captured.'));
+    else status('Page not captured.');
     render();
 }
 
@@ -546,7 +555,9 @@ async function capturePdf(target) {
     if (!file?.data) throw Error(file?.error || 'The PDF could not be downloaded.');
     const result = await readPdf(Uint8Array.from(atob(file.data), c => c.charCodeAt(0)));
     await checkPage();
-    await session.set({['capture:' + target.id]: {snapshot: {url: guard.url, anchor: null, ...result}, identity, at: Date.now()}});
+    const snapshot = {url: guard.url, anchor: null, ...result};
+    await session.set({['capture:' + target.id]: {snapshot, identity, at: Date.now()}});
+    await saveCapture(identity, snapshot);
 }
 
 // full (Shift + C): also load the rest of a chat, when the optional add-on is installed.
@@ -593,13 +604,15 @@ async function readPdfTab(target) {
 }
 
 async function clearPage() {
-    if (!pageKey || !confirm('Delete all conversations for this page?')) return;
+    if (!pageKey || !confirm('Delete all conversations and the saved capture for this page?')) return;
     const savedKey = pageKey.replace('qa:unsaved:', 'qa:');
     const temporaryKey = savedKey.replace('qa:', 'qa:unsaved:');
     await navigator.locks.request('veritas-storage', async () => {
         await local.remove([savedKey, temporaryKey]);
         const empty = () => ({nodes: {}, parent: null, revision: crypto.randomUUID()});
         await session.set({[savedKey]: empty(), [temporaryKey]: empty()});
+        if (tab?.url) await deleteCapture(pageIdentity(tab.url));
+        if (tab?.id) await session.remove('capture:' + tab.id);
     });
     parent = null;
     previousAnchor = null;
@@ -666,6 +679,16 @@ $('modelChoice').onclick = () => {
     invalidate();
     checkProvider().catch(report);
 };
+// Reader for the next capture: our own (default) or defuddle. worker.js reads the setting.
+const showReader = reader => { $('readerChoice').textContent = 'Reader: ' + (reader === 'defuddle' ? 'defuddle' : 'veritas'); };
+$('readerChoice').onclick = async () => {
+    try {
+        const reader = (await local.get('reader')).reader === 'defuddle' ? 'veritas' : 'defuddle';
+        await local.set({reader});
+        showReader(reader);
+    } catch (error) { report(error); }
+};
+local.get('reader').then(({reader}) => showReader(reader)).catch(report);
 $('unsaved').onchange = async () => {
     try {
         const enabled = $('unsaved').checked;

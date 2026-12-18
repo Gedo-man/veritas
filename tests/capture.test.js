@@ -50,6 +50,43 @@ test('very long loose text is split, not cut off', () => {
     assert.equal(texts(blocks).join(' '), text);
 });
 
+test('a table cell holding a whole essay keeps its paragraphs, and nothing is cut off', () => {
+    const paragraph = i => Array.from({length: 120}, (_, j) => `w${i}x${j}`).join(' ');
+    const essay = [];
+    for (let i = 0; i < 40; i++) essay.push(paragraph(i), el('br'), el('br'));
+    const blocks = read(el('table', {}, el('tr', {}, el('td', {}, 'Menu'), el('td', {}, el('font', {}, ...essay)))));
+    assert.deepEqual(texts(blocks), Array.from({length: 40}, (_, i) => paragraph(i)));
+});
+
+test('a short table cell is still one block', () => {
+    const blocks = read(el('article', {}, el('table', {}, el('tr', {}, el('td', {}, 'One ', el('br'), 'cell')))));
+    assert.deepEqual(blocks.map(b => [b.kind, b.text]), [['td', 'One cell']]);
+});
+
+test('a very long tagged block is split, not cut off', () => {
+    const text = Array.from({length: 1500}, (_, i) => 'word' + i).join(' ');
+    const blocks = read(el('article', {}, el('p', {}, text)));
+    assert.ok(blocks.length > 1 && blocks.every(b => b.text.length <= 2500 && b.kind === 'p'));
+    assert.equal(texts(blocks).join(' '), text);
+});
+
+test('clutter inside the article (share bar, related posts, ads) stays out', () => {
+    const blocks = read(el('article', {},
+        el('h1', {}, 'Title'), el('p', {}, long('First')), el('p', {}, long('More')), el('p', {}, long('Last')),
+        el('div', {class: 'share-buttons'}, el('p', {}, 'Share on social media')),
+        el('div', {id: 'relatedPosts'}, el('p', {}, long('Related'))),
+        el('div', {role: 'complementary'}, el('p', {}, 'Aside')),
+        el('div', {class: 'ad'}, el('p', {}, 'Buy now')),
+        el('div', {class: 'shared-content'}, el('p', {}, long('Second')))));
+    assert.deepEqual(texts(blocks), ['Title', long('First'), long('More'), long('Last'), long('Second')]);
+});
+
+test('a clutter word that marks much of the page is the content, not clutter', () => {
+    const story = i => el('div', {class: 'promo-card'}, el('h2', {}, 'Story ' + i), el('p', {}, long('Teaser ' + i)));
+    const blocks = read(el('main', {}, story(1), story(2), story(3)));
+    assert.equal(blocks.length, 6);
+});
+
 test('capturePage does not depend on anything outside itself', () => {
     setArticle(el('article', {}, el('div', {}, 'Text')));
     assert.deepEqual(texts(new Function('return ' + capturePage)()().blocks), ['Text']);

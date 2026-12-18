@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-const area=()=>{let state={};return {get:async k=>k===null?structuredClone(state):{[k]:structuredClone(state[k])},set:async x=>Object.assign(state,structuredClone(x)),remove:async k=>{delete state[k];},clear:async()=>{state={};}};};
+const area=()=>{let state={};return {get:async k=>k===null?structuredClone(state):{[k]:structuredClone(state[k])},set:async x=>Object.assign(state,structuredClone(x)),remove:async k=>{for(const key of [k].flat())delete state[key];},clear:async()=>{state={};}};};
 const listeners=()=>({addListener(fn){this.fn=fn;}});
 const session=area(),local=area(),onMessage=listeners();
 let url='https://study.example/article?q=1',selected='Residual connection',calls=0;
@@ -18,6 +18,8 @@ chrome.runtime.sendNativeMessage = async (host, body) => {
     };
 };
 const {pageKey,pageIdentity,readTree}=await import('../extension/conversation.js');await import('../extension/worker.js');
+const sources=await import('../extension/sources.js');
+const source=async u=>(await sources.get(pageIdentity(u)))?.blocks.map(b=>b.text);
 const send=(type,extra={})=>new Promise(resolve=>onMessage.fn({type,...extra},{id:'test-id',tab:{id:1},frameId:0,url},resolve));
 const review=(question,parent=null)=>send('db-review',{question,parent,provider:'mock',expectedText:selected});
 const confirm=r=>send('db-confirm',{reviewId:r.reviewId});
@@ -46,7 +48,7 @@ test('Shift+C asks for the whole chat on chat sites; other pages never run the c
   runs.push(o.args);return [{result:{messages:{m1:{role:'user',pieces:[{kind:'p',text:'Hi',selector:'s'}]}},windows:[['m1']],complete:o.args[1],fromTop:o.args[1]}}];};
  const press=()=>new Promise(resolve=>onMessage.fn({type:'db-panel-capture',tabId:1,url,full:true},{id:'test-id',url:'chrome-extension://test-id/panel.html'},resolve));
  url='https://claude.ai/chat/1';assert.deepEqual(await press(),{ok:true});assert.deepEqual(runs,[['claude',true]]);
- const {snapshot}=(await session.get('capture:1'))['capture:1'];assert.equal(snapshot.blocks[0].text,'Hi');assert.equal(snapshot.chat.complete,true);
+ assert.deepEqual(await source(url),['Hi']);assert.equal((await sources.get(url)).complete,true);
  url='https://study.example/article';assert.deepEqual(await press(),{ok:true});assert.equal(runs.length,1);
  chrome.scripting.executeScript=original;chrome.tabs.get=get;
 });
@@ -65,10 +67,69 @@ test('a long chat read survives page events and a toolbar click; a second read e
  await chrome.tabs.onUpdated.fn(1,{status:'loading'},tab);          // the site updates itself while we scroll
  chrome.action.onClicked.fn(tab);await wait();                      // toolbar click only opens the panel
  finish();assert.deepEqual(await first,{ok:true});assert.deepEqual(runs,[true]);
- assert.equal((await stored()).snapshot.chat.complete,true);
- await chrome.tabs.onUpdated.fn(1,{status:'loading'},tab);assert.ok((await stored())?.snapshot);
+ assert.equal((await sources.get(url)).complete,true);
+ await chrome.tabs.onUpdated.fn(1,{status:'loading'},tab);assert.ok((await stored())?.request);
  const older=press();await wait();const finishOlder=finish;const newer=press();await wait();finish();
- assert.deepEqual(await newer,{ok:true});finishOlder();assert.deepEqual(await older,{ok:false,superseded:true});assert.ok((await stored()).snapshot);
+ assert.deepEqual(await newer,{ok:true});finishOlder();assert.deepEqual(await older,{ok:false,superseded:true});assert.ok((await stored()).request);
  await chrome.tabs.onUpdated.fn(1,{url:'https://claude.ai/chat/3',status:'loading'},{...tab,url:'https://claude.ai/chat/3'});assert.equal(await stored(),undefined);
  chrome.scripting.executeScript=original;chrome.tabs.get=get;chrome.sidePanel=open;
+});
+
+// A chat site where the test decides which messages are on screen: {key: text}.
+async function chatSite(run){
+ const original=chrome.scripting.executeScript,get=chrome.tabs.get;
+ const page={shown:{},reads:[],onRead:()=>{}};
+ chrome.tabs.get=async()=>({id:1,url,active:true,incognito:false,status:'complete'});
+ chrome.scripting.executeScript=async o=>{if(o.files?.[0]==='personal/chat-reader.js')return [{result:'chatgpt'}];if(o.files)return [];if(o.func?.name!=='readChat')return [{result:{url,blocks:[],anchor:null}}];
+  page.reads.push(o.args[1]);await page.onRead();const keys=Object.keys(page.shown);
+  return [{result:{messages:Object.fromEntries(keys.map(k=>[k,{role:'user',pieces:[{kind:'p',text:page.shown[k],selector:'s'}]}])),windows:keys.length?[keys]:[],complete:o.args[1]&&!page.interrupted}}];};
+ const press=full=>new Promise(resolve=>onMessage.fn({type:'db-panel-capture',tabId:1,url,full:!!full},{id:'test-id',url:'chrome-extension://test-id/panel.html'},resolve));
+ const stored=async()=>(await session.get('capture:1'))['capture:1'];
+ const saved=source;
+ const goTo=async u=>{url=u;await chrome.tabs.onUpdated.fn(1,{url},{id:1,url});};
+ try{await run({page,press,stored,saved,goTo});}finally{chrome.tabs.onRemoved.fn(1);chrome.scripting.executeScript=original;chrome.tabs.get=get;}
+}
+test('chat A, chat B, back to A: each saved capture holds only its own text, also when message keys repeat',()=>chatSite(async({page,press,stored,saved,goTo})=>{
+ const a='https://chatgpt.com/c/a',b='https://chatgpt.com/c/b';
+ const A={'turn-1':'Question A','turn-2':'Answer A'},B={'turn-1':'Question B','turn-2':'Answer B','turn-3':'More B'};
+ for(const full of [false,true]){
+  for(const [u,shown] of [[a,A],[b,B],[a,A]]){await goTo(u);page.shown=shown;assert.deepEqual(await press(full),{ok:true});assert.deepEqual(await saved(u),Object.values(shown));}
+  assert.deepEqual(await saved(b),Object.values(B));
+ }
+ await chrome.tabs.onRemoved.fn(1);assert.equal(await stored(),undefined);   // tab closed
+ assert.deepEqual(await saved(a),Object.values(A));                          // still saved
+}));
+test('C adds what is on screen to the saved chat; Shift+C also removes what is gone',()=>chatSite(async({page,press,stored,saved,goTo})=>{
+ const u='https://chatgpt.com/c/same';await goTo(u);
+ page.shown={m1:'one',m2:'two'};await press(true);assert.deepEqual(await saved(u),['one','two']);
+ page.shown={m2:'two',m3:'three'};await press();assert.deepEqual(await saved(u),['one','two','three']);assert.equal((await stored()).note,'Captured: 1 new, 0 removed');
+ // C pressed too early (another chat still on screen): the next Shift+C takes it out again.
+ page.shown={x1:'Other chat'};await press();page.shown={m1:'one',m2:'two',m3:'three'};await press(true);
+ assert.deepEqual(await saved(u),['one','two','three']);assert.equal((await stored()).note,'Captured: 0 new, 1 removed');
+ // A Shift+C that would remove most of the chat keeps the saved one.
+ page.shown={m3:'three'};await press(true);assert.deepEqual(await saved(u),['one','two','three']);assert.match((await stored()).warning,/Kept the saved version/);
+}));
+test('Shift+C says that it is running, and whether it was interrupted',()=>chatSite(async({page,press,stored,goTo})=>{
+ await goTo('https://chatgpt.com/c/full');page.shown={f1:'old',f2:'new'};
+ let during;page.onRead=async()=>{during=await stored();};
+ assert.deepEqual(await press(true),{ok:true});assert.deepEqual(page.reads,[true]);
+ assert.equal(during.pending,true);assert.equal(during.full,true);assert.equal((await stored()).warning,undefined);
+ page.interrupted=true;await press(true);assert.match((await stored()).warning,/Scrolling stopped/);
+}));
+test('a chat without its own link (new or temporary) is captured but not saved',()=>chatSite(async({page,press,saved,goTo})=>{
+ await goTo('https://chatgpt.com/?temporary-chat=true');page.shown={x1:'First'};await press();page.shown={x2:'Second'};await press();
+ assert.deepEqual(await saved(url),['First','Second']);
+ assert.ok(!Object.keys(await local.get(null)).includes(await sources.sourceKey(pageIdentity(url))));
+}));
+test('six large captures in different tabs never write text to the session',async()=>{
+ const original=chrome.scripting.executeScript,get=chrome.tabs.get,set=session.set;let biggest=0;
+ session.set=async x=>{biggest=Math.max(biggest,JSON.stringify(x).length);return set(x);};
+ chrome.tabs.get=async id=>({id,url:'https://study.example/long/'+id,active:true,incognito:false,status:'complete'});
+ const big=id=>Array.from({length:200},(_,i)=>({id:'b'+i,kind:'p',text:`Tab ${id} paragraph ${i} `+'x'.repeat(2400)}));
+ chrome.scripting.executeScript=async o=>o.files?[]:[{result:{url:'https://study.example/long/'+o.target.tabId,title:'Long',anchor:null,blocks:big(o.target.tabId)}}];
+ try{
+  for(let id=1;id<=6;id++){const ok=await new Promise(resolve=>onMessage.fn({type:'db-panel-capture',tabId:id,url:'https://study.example/long/'+id},{id:'test-id',url:'chrome-extension://test-id/panel.html'},resolve));assert.deepEqual(ok,{ok:true});}
+  assert.ok(biggest<1000,`largest session write: ${biggest} characters`);
+  for(let id=1;id<=6;id++)assert.equal((await sources.get('https://study.example/long/'+id)).blocks.length,200);
+ }finally{session.set=set;chrome.scripting.executeScript=original;chrome.tabs.get=get;for(let id=1;id<=6;id++)chrome.tabs.onRemoved.fn(id);}
 });

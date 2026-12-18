@@ -53,9 +53,21 @@ export function capturePage(guardOnly = false) {
     && [...el.querySelectorAll('*')].every(x=>x.closest('math,mjx-container') || (x.localName!=='br' && (isInline(x) || !ok(x))));
   const linkText = node => node.nodeType===3 ? 0 : node.localName==='a' ? visible(node).length
     : [...node.querySelectorAll('a')].reduce((sum,a)=>sum+visible(a).length,0);
+  // A table cell, quote or description can hold a whole article (old table layouts): then it is read like a plain
+  // container, so its paragraphs (tagged blocks, or text split by a blank line) stay apart.
+  const blankLine = el => { let br=0;
+    for(const n of el.childNodes) {
+      if(n.nodeType===3) { if(n.nodeValue.trim()) br=0; }
+      else if(n.nodeType!==1) continue;
+      else if(n.localName==='br') { if(++br===2) return true; }
+      else { br=0; if(blankLine(n)) return true; }
+    }
+    return false;
+  };
+  const holdsParagraphs = el => el.matches('td,th,blockquote,dd') && (el.querySelector(tags.replace(',code','').replace(',math',''))!==null || blankLine(el));
   const visit = el => {
     if(!ok(el) || el.matches('.textLayer,'+media)) return;
-    if(el.matches(tags)) { found.push({el,kind:el.localName,text:read(el),links:0}); return; }
+    if(el.matches(tags) && !holdsParagraphs(el)) { found.push({el,kind:el.localName,text:read(el),links:0}); return; }
     let run=[], breaks=0;
     const flush = () => {
       const nodes=run.filter(n=>visible(n).trim()), text=squash(run.map(visible).join(''));
@@ -89,17 +101,41 @@ export function capturePage(guardOnly = false) {
       next=all && [...root.children].find(c=>has(prose,c)>=all*.9 && has(titles,c)===has(titles,root));
     }
   }
+  // Clutter: parts of the page that are not the text itself (share buttons, related posts, ads, cookie notes...),
+  // found by their role or by a word in their class or id. A word that marks a quarter of the article's text describes
+  // the content on this page (news sites call every story a "promo"), so it is ignored here.
+  const clutterRoles=/^(navigation|banner|contentinfo|complementary|search|toolbar|menu|menubar|tablist|alert|alertdialog|status)$/;
+  const clutterWords=new Set(['sidebar','share','sharing','social','related','recommended','recommendations','popular','trending',
+    'newsletter','subscribe','subscription','signup','promo','promotion','sponsor','sponsored','ad','ads','advert','advertisement',
+    'cookie','cookies','consent','breadcrumb','breadcrumbs','pagination','pager','toolbar','menu','navbar','nav','widget','footer',
+    'skip','masthead','print','modal','popup','overlay']);
+  const marks=new Map();  // element -> the clutter words (or 'role') that mark it
+  const marksOf = el => {
+    if(!marks.has(el)) {
+      const found=((el.getAttribute('class')||'')+' '+(el.getAttribute('id')||'')).replace(/([a-z])([A-Z])/g,'$1 $2')
+        .toLowerCase().split(/[^a-z0-9]+/).filter(w=>clutterWords.has(w));
+      if(clutterRoles.test(el.getAttribute('role')||'')) found.push('role');
+      marks.set(el,found);
+    }
+    return marks.get(el);
+  };
+  const above = el => { const list=[]; for(let p=el;p && p!==root && !p.contains(root);p=p.parentElement) list.push(p); return list; };
+  const inRoot=found.filter(b=>root.contains(b.el)), rootText=inRoot.reduce((sum,b)=>sum+b.text.length,0);
+  const wordText=new Map();
+  for(const b of inRoot) for(const w of new Set(above(b.el).flatMap(marksOf))) wordText.set(w,(wordText.get(w)||0)+b.text.length);
+  const ignored=new Set([...wordText].filter(([,n])=>n>=rootText/4).map(([w])=>w));
+  const cluttered = el => above(el).some(p=>marksOf(p).some(w=>!ignored.has(w)));
   const size=2500;
   let heading='', total=0, truncated=false; const blocks=[];
   for(const b of found) {
-    if(!root.contains(b.el)) continue;
+    if(!root.contains(b.el) || cluttered(b.el)) continue;
     if(b.loose && (b.links>b.text.length/2 || (root===document.body && b.text.length<40))) continue;  // menus, labels
-    if(!b.text || secret.test(b.loose ? b.text : b.text.slice(0,size))) continue;
+    if(!b.text || secret.test(b.text)) continue;
     const parts=[];
-    for(let rest=b.text;rest;) {  // loose text can hold a whole article: split it instead of cutting it off
-      const cut=b.loose && rest.length>size ? rest.lastIndexOf(' ',size) : size;
+    for(let rest=b.text;rest;) {  // a long block is split, not cut off
+      const cut=rest.length>size ? rest.lastIndexOf(b.kind==='pre' ? '\n' : ' ',size) : size;
       parts.push(rest.slice(0,cut>0?cut:size));
-      rest=b.loose ? rest.slice(cut>0?cut:size).trim() : '';
+      rest=b.kind==='pre' ? rest.slice(cut>0?cut+1:size) : rest.slice(cut>0?cut:size).trim();
     }
     if(/^h[1-6]$/.test(b.kind)) heading=parts[0].slice(0,300);
     for(const text of parts) {

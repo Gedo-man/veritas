@@ -22,21 +22,12 @@ test('messages replace the generic blocks and keep their speaker', () => {
     const s = withChat(page, {messages: {q: message('user', 'Why?'), a: message('assistant', 'Because', 'of x')}, windows: [['q', 'a']], complete: true});
     assert.deepEqual(s.blocks.map(b => [b.id, b.role, b.message, b.text]),
         [['b0', 'user', 'q', 'Why?'], ['b1', 'assistant', 'a', 'Because'], ['b2', 'assistant', 'a', 'of x']]);
-    assert.deepEqual(s.chat, {messages: 2, complete: true, top: 0});
+    assert.deepEqual(s.chat, {messages: 2, complete: true});
 });
 
 test('no messages found: the generic result stays', () => {
     assert.equal(withChat(page, {messages: {}, windows: [], complete: false}), page);
     assert.equal(withChat(page, null), page);
-});
-
-test('a partial read keeps and updates earlier messages; a complete read replaces them', () => {
-    const before = withChat(page, {messages: {2: message('user', 'one'), 1: message('assistant', 'two')}, windows: [['2', '1']], complete: true});
-    const partial = withChat(page, {messages: {1: message('assistant', 'two, longer'), 3: message('user', 'three')}, windows: [['1', '3']], complete: false}, before);
-    assert.deepEqual(texts(partial), ['one', 'two, longer', 'three']);
-    assert.equal(partial.chat.complete, true);
-    const complete = withChat(page, {messages: {3: message('user', 'three')}, windows: [['3']], complete: true}, before);
-    assert.deepEqual(texts(complete), ['three']);
 });
 
 test('only the paragraph with a secret is dropped', () => {
@@ -46,7 +37,7 @@ test('only the paragraph with a secret is dropped', () => {
 
 test('long text is split, and over the limit the oldest messages are left out', () => {
     const chat = {messages: {a: message('user', 'x'.repeat(10)), b: message('assistant', 'y'.repeat(25))}, windows: [['a', 'b']], complete: true};
-    const s = withChat(page, chat, null, {perBlock: 10, total: 30});
+    const s = withChat(page, chat, {perBlock: 10, total: 30});
     assert.deepEqual(s.blocks.map(b => b.text.length), [10, 10, 5]);
     assert.equal(s.truncated, true);
 });

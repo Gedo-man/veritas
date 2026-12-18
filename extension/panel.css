@@ -23,6 +23,9 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 @media (prefers-reduced-motion: reduce) { #capture, #capture span { transition: none; } }
 /* While the full label is open, the count gives up space so a narrow header still fits. */
 #capture:hover + #blockCount, #capture:focus-visible + #blockCount { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The name: the icon and "veritas", always lowercase, in a serif face. */
+.brand { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; margin-left: 4px; font: 600 15px/1 Georgia, 'Times New Roman', serif; letter-spacing: .01em; color: CanvasText; user-select: none; }
+.brand img { display: block; border-radius: 4px; }
 header #page { display: block; margin: 0 0 0 8px; }
 .website-button { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: none; border-radius: 6px; color: inherit; text-decoration: none; font-size: 15px; }
 .website-button img { width: 16px; height: 16px; object-fit: contain; }

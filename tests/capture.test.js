@@ -50,6 +50,26 @@ test('very long loose text is split, not cut off', () => {
     assert.equal(texts(blocks).join(' '), text);
 });
 
+test('a table cell holding a whole essay keeps its paragraphs, and nothing is cut off', () => {
+    const paragraph = i => Array.from({length: 120}, (_, j) => `w${i}x${j}`).join(' ');
+    const essay = [];
+    for (let i = 0; i < 40; i++) essay.push(paragraph(i), el('br'), el('br'));
+    const blocks = read(el('table', {}, el('tr', {}, el('td', {}, 'Menu'), el('td', {}, el('font', {}, ...essay)))));
+    assert.deepEqual(texts(blocks), Array.from({length: 40}, (_, i) => paragraph(i)));
+});
+
+test('a short table cell is still one block', () => {
+    const blocks = read(el('article', {}, el('table', {}, el('tr', {}, el('td', {}, 'One ', el('br'), 'cell')))));
+    assert.deepEqual(blocks.map(b => [b.kind, b.text]), [['td', 'One cell']]);
+});
+
+test('a very long tagged block is split, not cut off', () => {
+    const text = Array.from({length: 1500}, (_, i) => 'word' + i).join(' ');
+    const blocks = read(el('article', {}, el('p', {}, text)));
+    assert.ok(blocks.length > 1 && blocks.every(b => b.text.length <= 2500 && b.kind === 'p'));
+    assert.equal(texts(blocks).join(' '), text);
+});
+
 test('capturePage does not depend on anything outside itself', () => {
     setArticle(el('article', {}, el('div', {}, 'Text')));
     assert.deepEqual(texts(new Function('return ' + capturePage)()().blocks), ['Text']);

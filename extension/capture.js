@@ -53,9 +53,21 @@ export function capturePage(guardOnly = false) {
     && [...el.querySelectorAll('*')].every(x=>x.closest('math,mjx-container') || (x.localName!=='br' && (isInline(x) || !ok(x))));
   const linkText = node => node.nodeType===3 ? 0 : node.localName==='a' ? visible(node).length
     : [...node.querySelectorAll('a')].reduce((sum,a)=>sum+visible(a).length,0);
+  // A table cell, quote or description can hold a whole article (old table layouts): then it is read like a plain
+  // container, so its paragraphs (tagged blocks, or text split by a blank line) stay apart.
+  const blankLine = el => { let br=0;
+    for(const n of el.childNodes) {
+      if(n.nodeType===3) { if(n.nodeValue.trim()) br=0; }
+      else if(n.nodeType!==1) continue;
+      else if(n.localName==='br') { if(++br===2) return true; }
+      else { br=0; if(blankLine(n)) return true; }
+    }
+    return false;
+  };
+  const holdsParagraphs = el => el.matches('td,th,blockquote,dd') && (el.querySelector(tags.replace(',code','').replace(',math',''))!==null || blankLine(el));
   const visit = el => {
     if(!ok(el) || el.matches('.textLayer,'+media)) return;
-    if(el.matches(tags)) { found.push({el,kind:el.localName,text:read(el),links:0}); return; }
+    if(el.matches(tags) && !holdsParagraphs(el)) { found.push({el,kind:el.localName,text:read(el),links:0}); return; }
     let run=[], breaks=0;
     const flush = () => {
       const nodes=run.filter(n=>visible(n).trim()), text=squash(run.map(visible).join(''));
@@ -94,12 +106,12 @@ export function capturePage(guardOnly = false) {
   for(const b of found) {
     if(!root.contains(b.el)) continue;
     if(b.loose && (b.links>b.text.length/2 || (root===document.body && b.text.length<40))) continue;  // menus, labels
-    if(!b.text || secret.test(b.loose ? b.text : b.text.slice(0,size))) continue;
+    if(!b.text || secret.test(b.text)) continue;
     const parts=[];
-    for(let rest=b.text;rest;) {  // loose text can hold a whole article: split it instead of cutting it off
-      const cut=b.loose && rest.length>size ? rest.lastIndexOf(' ',size) : size;
+    for(let rest=b.text;rest;) {  // a long block is split, not cut off
+      const cut=rest.length>size ? rest.lastIndexOf(b.kind==='pre' ? '\n' : ' ',size) : size;
       parts.push(rest.slice(0,cut>0?cut:size));
-      rest=b.loose ? rest.slice(cut>0?cut:size).trim() : '';
+      rest=b.kind==='pre' ? rest.slice(cut>0?cut+1:size) : rest.slice(cut>0?cut:size).trim();
     }
     if(/^h[1-6]$/.test(b.kind)) heading=parts[0].slice(0,300);
     for(const text of parts) {

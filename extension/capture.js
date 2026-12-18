@@ -101,10 +101,34 @@ export function capturePage(guardOnly = false) {
       next=all && [...root.children].find(c=>has(prose,c)>=all*.9 && has(titles,c)===has(titles,root));
     }
   }
+  // Clutter: parts of the page that are not the text itself (share buttons, related posts, ads, cookie notes...),
+  // found by their role or by a word in their class or id. A word that marks a quarter of the article's text describes
+  // the content on this page (news sites call every story a "promo"), so it is ignored here.
+  const clutterRoles=/^(navigation|banner|contentinfo|complementary|search|toolbar|menu|menubar|tablist|alert|alertdialog|status)$/;
+  const clutterWords=new Set(['sidebar','share','sharing','social','related','recommended','recommendations','popular','trending',
+    'newsletter','subscribe','subscription','signup','promo','promotion','sponsor','sponsored','ad','ads','advert','advertisement',
+    'cookie','cookies','consent','breadcrumb','breadcrumbs','pagination','pager','toolbar','menu','navbar','nav','widget','footer',
+    'skip','masthead','print','modal','popup','overlay']);
+  const marks=new Map();  // element -> the clutter words (or 'role') that mark it
+  const marksOf = el => {
+    if(!marks.has(el)) {
+      const found=((el.getAttribute('class')||'')+' '+(el.getAttribute('id')||'')).replace(/([a-z])([A-Z])/g,'$1 $2')
+        .toLowerCase().split(/[^a-z0-9]+/).filter(w=>clutterWords.has(w));
+      if(clutterRoles.test(el.getAttribute('role')||'')) found.push('role');
+      marks.set(el,found);
+    }
+    return marks.get(el);
+  };
+  const above = el => { const list=[]; for(let p=el;p && p!==root && !p.contains(root);p=p.parentElement) list.push(p); return list; };
+  const inRoot=found.filter(b=>root.contains(b.el)), rootText=inRoot.reduce((sum,b)=>sum+b.text.length,0);
+  const wordText=new Map();
+  for(const b of inRoot) for(const w of new Set(above(b.el).flatMap(marksOf))) wordText.set(w,(wordText.get(w)||0)+b.text.length);
+  const ignored=new Set([...wordText].filter(([,n])=>n>=rootText/4).map(([w])=>w));
+  const cluttered = el => above(el).some(p=>marksOf(p).some(w=>!ignored.has(w)));
   const size=2500;
   let heading='', total=0, truncated=false; const blocks=[];
   for(const b of found) {
-    if(!root.contains(b.el)) continue;
+    if(!root.contains(b.el) || cluttered(b.el)) continue;
     if(b.loose && (b.links>b.text.length/2 || (root===document.body && b.text.length<40))) continue;  // menus, labels
     if(!b.text || secret.test(b.text)) continue;
     const parts=[];

@@ -70,6 +70,23 @@ test('a very long tagged block is split, not cut off', () => {
     assert.equal(texts(blocks).join(' '), text);
 });
 
+test('clutter inside the article (share bar, related posts, ads) stays out', () => {
+    const blocks = read(el('article', {},
+        el('h1', {}, 'Title'), el('p', {}, long('First')), el('p', {}, long('More')), el('p', {}, long('Last')),
+        el('div', {class: 'share-buttons'}, el('p', {}, 'Share on social media')),
+        el('div', {id: 'relatedPosts'}, el('p', {}, long('Related'))),
+        el('div', {role: 'complementary'}, el('p', {}, 'Aside')),
+        el('div', {class: 'ad'}, el('p', {}, 'Buy now')),
+        el('div', {class: 'shared-content'}, el('p', {}, long('Second')))));
+    assert.deepEqual(texts(blocks), ['Title', long('First'), long('More'), long('Last'), long('Second')]);
+});
+
+test('a clutter word that marks much of the page is the content, not clutter', () => {
+    const story = i => el('div', {class: 'promo-card'}, el('h2', {}, 'Story ' + i), el('p', {}, long('Teaser ' + i)));
+    const blocks = read(el('main', {}, story(1), story(2), story(3)));
+    assert.equal(blocks.length, 6);
+});
+
 test('capturePage does not depend on anything outside itself', () => {
     setArticle(el('article', {}, el('div', {}, 'Text')));
     assert.deepEqual(texts(new Function('return ' + capturePage)()().blocks), ['Text']);

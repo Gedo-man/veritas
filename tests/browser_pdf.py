@@ -103,6 +103,8 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, sync_playwr
     captured = lambda: panel.locator('#blockCount', has_text=re.compile(r': [1-9]')).wait_for(timeout=20000)
     options = lambda: panel.locator('#anchor option').all_text_contents()
 
+    # These checks use the veritas reader (exact places in the page); defuddle is the default.
+    panel.goto(f'chrome-extension://{ext_id}/panel.html'); panel.evaluate("chrome.storage.local.set({reader: 'veritas'})")
     capture('/paper.pdf'); captured()
     assert options() == ['p. 1 · p: Residual learning.', 'p. 2 · p: Second page text.'], options()
     panel.locator('#question').fill('What is this?')
@@ -170,7 +172,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, sync_playwr
     # The capture button is just "C" until hovered, and the header still fits with the home button.
     label = panel.locator('#capture span')
     panel.mouse.move(5, 500); label.wait_for(state='hidden')
-    panel.locator('#capture').hover(); label.wait_for(); assert panel.locator('#capture').inner_text() == 'Capture blocks'
+    panel.locator('#capture').hover(); label.wait_for(); assert panel.locator('#capture').inner_text().replace('\n', '') == 'Capture blocks'
     if shots: panel.screenshot(path=str(shots / 'header-hover.png'))
     assert panel.evaluate('document.documentElement.scrollWidth <= innerWidth')
     panel.locator('#home').click()
@@ -204,6 +206,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, sync_playwr
         tabs = cdp.send('Target.getTargets', {'filter': [{'type': 'tab'}]})['targetInfos']
         cdp.send('Extensions.triggerAction', {'id': ext_id, 'targetId': next(t['targetId'] for t in tabs if t['url'].startswith(base))})
     count = lambda n: panel.locator('#blockCount', has_text=f'Blocks captured: {n}').wait_for(timeout=15000)
+    panel.evaluate("chrome.storage.local.get(null).then(all => chrome.storage.local.remove(Object.keys(all).filter(k => k.startsWith('source:'))))")
     site.goto(base + '/article'); site.bring_to_front(); panel.reload(); count(0)
     icon(); count(2)
     site.evaluate("location.hash = 'part'"); site.wait_for_timeout(700); count(2)
@@ -211,7 +214,7 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, sync_playwr
     icon(); count(2); captured()
     site.goto(base + '/scan.pdf'); count(0)
     icon(); status('No readable text in this PDF.')
-    site.goto(base + '/article'); count(0)
+    site.goto(base + '/article'); count(2)   # saved by the first click
     site.evaluate("setTimeout(() => location.href = '/slow', 0)"); site.wait_for_timeout(300)
     icon(); count(1)
     assert not errors, errors

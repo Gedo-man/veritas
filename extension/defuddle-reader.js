@@ -1,16 +1,16 @@
 /**
- * Optional second reader: defuddle (vendor/defuddle.js, MIT, https://github.com/kepano/defuddle).
- * worker.js uses it instead of our own blocks when chrome.storage.local `reader` is 'defuddle'.
+ * Optional reader: defuddle (vendor/defuddle.js, MIT, https://github.com/kepano/defuddle).
+ * worker.js uses it when chrome.storage.local `reader` is 'defuddle', and our own blocks when defuddle finds nothing.
  *
  * readWithDefuddle and loadWholeChat run inside the page (self-contained: serialized by chrome.scripting).
- * toBlocks and toMeta are pure functions.
+ * toBlocks is a pure function.
  */
 import {SECRET} from './pdf-blocks.js';
 
-/** Runs after vendor/defuddle.js. Returns {title, author, published, site, description, items: [{kind, text}]}. */
+/** Runs after vendor/defuddle.js. Returns {title, items: [{kind, text}]}. */
 export function readWithDefuddle() {
     const TAGS = 'h1,h2,h3,h4,h5,h6,p,li,pre,blockquote,td,th,dt,dd,figcaption';
-    const {content, title, author, published, site, description} = new self.Defuddle(document).parse();
+    const {content, title} = new self.Defuddle(document).parse();
     const squash = text => text.replace(/\s+/g, ' ').trim();
     // Text the user is typing (a draft, a chat question not sent yet) is never captured.
     const typed = [...document.querySelectorAll('[contenteditable]:not([contenteditable="false"]),[role="textbox"]')].map(el => squash(el.textContent));
@@ -24,7 +24,7 @@ export function readWithDefuddle() {
             text: el.localName === 'pre' ? el.textContent.trim() : squash(el.textContent)
         }))
         .filter(item => item.text && !typed.some(text => text.includes(squash(item.text))));
-    return {title, author, published, site, description, items};
+    return {title, items};
 }
 
 /**
@@ -59,9 +59,4 @@ export function toBlocks(items, {perBlock = 2500, total = 600000, maxBlocks = 50
         }
     }
     return {blocks, truncated: false};
-}
-
-export function toMeta({author, published, site, description}) {
-    const safe = text => !text || SECRET.test(text) ? '' : text.slice(0, 500);
-    return {author: safe(author), published: safe(published), site: safe(site), description: safe(description), reader: 'defuddle'};
 }

@@ -5,7 +5,7 @@ import {renderGraph, hidePreview} from './graph-view.js';
 import {routePage} from './router.js';
 import {capturePage} from './capture.js';
 import {takeMenuRequest} from './menu.js';
-import {saveCapture, loadCapture, deleteCapture} from './captures.js';
+import * as sources from './sources.js';
 import {showInPage, openPdfAt, pdfHash} from './source.js';
 
 const $ = id => document.getElementById(id);
@@ -13,7 +13,7 @@ const session = chrome.storage.session;
 const local = chrome.storage.local;
 let tab = null;
 let pageKey = null;
-let snapshot = null;
+let snapshot = null;      // the page's source (sources.js) and the text selected when it was captured
 let nodes = {};
 let revision;
 let parent = null;
@@ -122,11 +122,10 @@ async function load() {
     const key = await tabKey(current);
     const supported = Boolean(key && key !== FREE_KEY);   // a page we can capture
     const data = key ? (await readTree(key)).data : {nodes: {}, parent: null};
-    const result = settings[captureKey];
-    const valid = supported && result?.snapshot &&
-        (result.identity || result.snapshot.url) === pageIdentity(current.url);
-    // No capture in this tab yet: use the one saved for this address (survives reloads and restarts).
-    const saved = supported && !valid ? await loadCapture(pageIdentity(current.url)) : null;
+    const result = settings[captureKey];   // this tab's capture status: no text but the selection
+    const identity = supported ? pageIdentity(current.url) : null;
+    const valid = supported && result?.identity === identity;
+    const saved = supported ? await sources.get(identity) : null;
     if (g !== generation) return;
 
     const samePage = key === pageKey && current?.id === tab?.id;
@@ -145,23 +144,23 @@ async function load() {
     revision = data.revision;
     if (!nodes[parent]) parent = null;
     $('unsaved').checked = Boolean(settings.dbUnsavedSession);
-    const restored = valid ? result.snapshot : saved?.snapshot;
-    snapshot = restored ? {...restored, identity: pageIdentity(current.url)} : null;
+    const anchor = valid ? result.anchor || null : null;
+    snapshot = saved || anchor ? {...saved, blocks: saved?.blocks || [], anchor, identity} : null;
 
-    const freshDraft = snapshot && result?.request && result.request !== lastDraft && typeof result.draft === 'string';
+    const freshDraft = anchor && result.request !== lastDraft && typeof result.draft === 'string';
     if (freshDraft) {
         lastDraft = result.request;
         $('question').value = result.draft;
-        parent = nodes[result.resume] && sameAnchor(nodes[result.resume].anchor, snapshot.anchor)
-            ? result.resume : null;
+        parent = nodes[result.resume] && sameAnchor(nodes[result.resume].anchor, anchor) ? result.resume : null;
         previousAnchor = null;
     }
-    // Text selected on the page when it was captured becomes the source.
-    if (snapshot && result?.at !== lastCapture) {
-        lastCapture = result?.at;
-        if (snapshot.anchor) picked = snapshot.anchor;
+    // Text selected on the page when it was captured becomes the source. The capture's result is shown once.
+    const freshCapture = valid && result.request && result.request !== lastCapture && !result.pending;
+    if (freshCapture) {
+        lastCapture = result.request;
+        if (anchor) picked = anchor;
     }
-    populateAnchors(freshDraft && snapshot.anchor ? snapshot.anchor.id : selected);
+    populateAnchors(freshDraft ? anchor.id : selected);
     renderWebsite();
     $('blockCount').textContent = 'Blocks captured: ' + (snapshot?.blocks.length || 0);
     if (supported && result?.readPdf && result.readPdf !== lastPdfRequest && !busy) {   // toolbar icon clicked on a PDF
@@ -170,17 +169,15 @@ async function load() {
         await readPdfTab(current);
         return;
     }
+    const chat = saved?.blocks.some(b => b.role);
     if (key === FREE_KEY) status('Free chat: temporary, no page attached.');
     else if (!supported) status('Open a supported reading webpage.');
-    // Before the saved capture's own messages: they would hide that a new capture is running.
     else if (result?.pending) status(result.full ? 'Reading the whole chat… Leave the page alone until it finishes.' : 'Capturing…', 'busy');
     else if (result?.error) status(result.error);
-    else if (snapshot?.note) status(snapshot.note);
-    else if (snapshot?.pagesRead < snapshot?.pageCount) status(`Long PDF: read pages 1–${snapshot.pagesRead} of ${snapshot.pageCount}.`);
-    else if (snapshot?.chat && snapshot.truncated) status('Very long chat: the oldest messages were left out.');
-    else if (snapshot?.chat && !snapshot.chat.complete) status(`Read ${snapshot.chat.messages} messages on screen. Press Shift+C to read the whole chat.`);
-    else if (snapshot?.truncated) status('Very long page: only the first part was captured.');
-    else if (saved?.snapshot) status('Saved capture loaded. Press Capture to refresh it.');
+    else if (valid && result.warning) status(result.warning);
+    else if (freshCapture && result.note) status(result.note, 'ready');
+    else if (saved && !saved.complete) status(chat ? 'Part of this chat is captured. Press Shift+C to read the whole chat.' : 'Very long page: only part of it was captured.');
+    else if (saved && !valid) status('Saved capture loaded. Press Capture to refresh it.');
     else if (snapshot || parent) status('');
     else status('Page not captured.');
     render();
@@ -555,9 +552,10 @@ async function capturePdf(target) {
     if (!file?.data) throw Error(file?.error || 'The PDF could not be downloaded.');
     const result = await readPdf(Uint8Array.from(atob(file.data), c => c.charCodeAt(0)));
     await checkPage();
-    const snapshot = {url: guard.url, anchor: null, ...result};
-    await session.set({['capture:' + target.id]: {snapshot, identity, at: Date.now()}});
-    await saveCapture(identity, snapshot);
+    const long = result.pagesRead < result.pageCount;
+    const saved = await sources.save(identity, {title: result.title, complete: !long, blocks: result.blocks});
+    const warning = saved.warning || (long ? `Long PDF: read pages 1–${result.pagesRead} of ${result.pageCount}.` : '');
+    await session.set({['capture:' + target.id]: {identity, request: crypto.randomUUID(), note: sources.describe(saved), ...(warning ? {warning} : {})}});
 }
 
 // full (Shift + C): also load the rest of a chat, when the optional add-on is installed.
@@ -611,7 +609,7 @@ async function clearPage() {
         await local.remove([savedKey, temporaryKey]);
         const empty = () => ({nodes: {}, parent: null, revision: crypto.randomUUID()});
         await session.set({[savedKey]: empty(), [temporaryKey]: empty()});
-        if (tab?.url) await deleteCapture(pageIdentity(tab.url));
+        if (tab?.url) await sources.remove(pageIdentity(tab.url));
         if (tab?.id) await session.remove('capture:' + tab.id);
     });
     parent = null;
@@ -622,6 +620,7 @@ async function clearPage() {
 async function clearAll() {
     if (!confirm('Delete all extension Q&A, captures?')) return;
     await navigator.locks.request('veritas-storage', async () => {
+        await sources.removeAll();
         for (const storage of [local, session]) {
             const keys = Object.keys(await storage.get(null));
             await storage.remove(keys.filter(k => k.startsWith('qa:') || k.startsWith('capture:')));

@@ -22,25 +22,14 @@ export function mergeOrder(windows) {
     return order;
 }
 
-// Blocks of an earlier capture -> the form chat-reader.js returns.
-function fromSnapshot(snapshot) {
-    const messages = {};
-    for (const b of snapshot.blocks) {
-        messages[b.message] ||= {role: b.role, pieces: []};
-        messages[b.message].pieces.push({kind: b.kind, text: b.text, selector: b.selector});
-    }
-    return {messages, windows: [[...new Set(snapshot.blocks.map(b => b.message))]]};
-}
-
 /**
- * Put the chat into a page snapshot. Messages of `previous` (an earlier capture of the same chat) are kept,
- * unless this read is complete. Without any message the snapshot stays as it is: the normal page reader's result.
+ * Put the chat into a page snapshot: only what this read saw (sources.js merges it with the saved source).
+ * Without any message the snapshot stays as it is: the normal page reader's result.
  */
-export function withChat(snapshot, chat, previous, {perBlock = 2500, total = 600000, maxBlocks = 5000} = {}) {
+export function withChat(snapshot, chat, {perBlock = 2500, total = 600000, maxBlocks = 5000} = {}) {
     if (!chat?.windows.length) return snapshot;
-    const old = !chat.complete && previous?.chat ? fromSnapshot(previous) : {messages: {}, windows: []};
-    const messages = {...old.messages, ...chat.messages};
-    const order = mergeOrder(chat.top > (previous?.chat?.top || 0) ? [...chat.windows, ...old.windows] : [...old.windows, ...chat.windows]);
+    const {messages} = chat;
+    const order = mergeOrder(chat.windows);
 
     // Over the limit the oldest messages are left out, so fill from the newest.
     const kept = [];
@@ -65,6 +54,6 @@ export function withChat(snapshot, chat, previous, {perBlock = 2500, total = 600
     return {
         ...snapshot, truncated,
         blocks: kept.flat().map((b, i) => ({id: 'b' + i, ...b})),
-        chat: {messages: kept.length, complete: chat.complete || Boolean(previous?.chat?.complete), top: Math.max(chat.top || 0, old.windows.length ? previous.chat.top || 0 : 0)}
+        chat: {messages: kept.length, complete: Boolean(chat.complete)}
     };
 }

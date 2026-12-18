@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {toBlocks, toMeta} from '../extension/defuddle-reader.js';
+import {toBlocks} from '../extension/defuddle-reader.js';
 
 const p = text => ({kind: 'p', text});
 
@@ -23,10 +23,8 @@ test('long text is split between words and nothing is lost', () => {
     assert.deepEqual(toBlocks([p('x'.repeat(12))], {perBlock: 5}).blocks.map(b => b.text.length), [5, 5, 2]);
 });
 
-test('text that looks like a secret is left out, also in the page details', () => {
+test('text that looks like a secret is left out', () => {
     assert.deepEqual(toBlocks([p('password: hunter2'), p('Safe')]).blocks.map(b => b.text), ['Safe']);
-    assert.deepEqual(toMeta({author: 'Ada', description: 'api_key=abc'}),
-        {author: 'Ada', published: '', site: '', description: '', reader: 'defuddle'});
 });
 
 test('stops at the limits and says so', () => {

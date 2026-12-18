@@ -4,7 +4,6 @@ import {withChat} from './chat-blocks.js';
 import {buildBlocks} from './pdf-blocks.js';
 import {setupMenu} from './menu.js';
 import * as sources from './sources.js';
-import {readWithDefuddle,loadWholeChat,toBlocks} from './defuddle-reader.js';
 setupMenu();
 import {pageKey,pageIdentity,samePdf,samePage,readTree,requestAnswer,appendAnswer,matchingNodes,thread,prepareQuick,canonicalJSON} from './conversation.js';
 const session=chrome.storage.session;
@@ -27,23 +26,12 @@ async function addChat(s,id,fullChat){
  if(fullChat&&!chat.complete)result.note=chat.windows.length?'Scrolling stopped before the whole chat was read. Press Shift + C again and leave the page alone until it finishes.':'No chat messages found, so the page was captured like a normal page.';
  return result;
 }
-// Optional reader (Reader button): replace the page's blocks by what defuddle finds. Our own reader is the default and the fallback.
-async function addDefuddle(s,id,fullChat){
- const run=async what=>(await chrome.scripting.executeScript({target:{tabId:id},...what}))[0]?.result;
- const chat=sources.isChatSite(s.url);if(chat)chatTabs.add(id);else chatTabs.delete(id);
- const loaded=chat&&fullChat?await run({files:['personal/chat-scroll.js']}).then(()=>run({func:loadWholeChat})).catch(()=>null):null;
- const page=await run({files:['vendor/defuddle.js']}).then(()=>run({func:readWithDefuddle})).catch(()=>null);
- const read=toBlocks(page?.items||[]);
- if(!read.blocks.length)return {...s,note:'Defuddle found no text here, so the veritas reader was used.'};
- return {...s,...read,complete:(!chat||loaded===true)&&!read.truncated,...(loaded===false?{note:'Scrolling stopped before the whole chat was loaded. Press Shift + C again and leave the page alone until it finishes.'}:{})};
-}
-const addReader=async(...args)=>(await chrome.storage.local.get('reader')).reader==='defuddle'?addDefuddle(...args):addChat(...args);
 const readChat=(site,full)=>globalThis.__veritasReadChat(site,full);   // runs in the page, after personal/chat-reader.js
 async function capture(id,{draft,activate=false,incognito=false,resume,fullChat=false}={}){
  const key='capture:'+id,request=crypto.randomUUID();if(fullChat)readingChat.set(id,request);
  const current=async()=> (await session.get(key))[key]?.request===request;
  try{const initial=await chrome.tabs.get(id);const identity=pageIdentity(initial.url);await session.set({[key]:{pending:true,full:fullChat,request,identity}});
- const s=await addReader(await snapshot(id,incognito),id,fullChat);if(pageIdentity((await chrome.tabs.get(id)).url)!==identity)throw Error('Page changed during capture.');if(draft!==undefined&&!s.anchor)throw Error('Select text again before opening the panel.');if(!await current())throw Error('Page changed during capture.');
+ const s=await addChat(await snapshot(id,incognito),id,fullChat);if(pageIdentity((await chrome.tabs.get(id)).url)!==identity)throw Error('Page changed during capture.');if(draft!==undefined&&!s.anchor)throw Error('Select text again before opening the panel.');if(!await current())throw Error('Page changed during capture.');
  // Only the text goes to the source; the tab's session entry keeps a small status.
  const saved=await sources.save(identity,{title:s.title,complete:s.complete??!s.truncated,blocks:s.blocks});
  await session.set({[key]:{request,identity,anchor:s.anchor||null,note:sources.describe(saved),...(saved.warning||s.note?{warning:saved.warning||s.note}:{}),...(draft!==undefined?{draft,resume}:{})}});

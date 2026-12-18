@@ -10,12 +10,7 @@ export function showInPage({kind, text, selector, page}) {
     const wanted = flat(text);
     const starts = [...new Set([wanted, wanted.slice(0, 40), wanted.slice(0, 12)])];
     let found = [];
-    if (selector === 'body') {
-        // No exact place known (defuddle reader): go down to the smallest element that holds the text.
-        const holds = (el, s) => !el.matches('script,style,noscript,template') && flat(el.textContent).includes(s);
-        const start = starts.find(s => holds(document.body, s));
-        for (let el = start && document.body; el; el = [...el.children].find(child => holds(child, start))) found = [el];
-    } else if (selector) {
+    if (selector) {
         const exact = document.querySelector(selector);
         const others = kind === 'selection' ? [] : [...document.querySelectorAll(kind)];
         const all = [exact, ...others].filter(Boolean).map(el => [el, flat(el.innerText || el.textContent)]);

@@ -19,7 +19,6 @@ chrome.runtime.sendNativeMessage = async (host, body) => {
 };
 const {pageKey,pageIdentity,readTree}=await import('../extension/conversation.js');await import('../extension/worker.js');
 const sources=await import('../extension/sources.js');
-await local.set({reader:'veritas'});   // the chat tests use our own reader; the reader test switches
 const source=async u=>(await sources.get(pageIdentity(u)))?.blocks.map(b=>b.text);
 const send=(type,extra={})=>new Promise(resolve=>onMessage.fn({type,...extra},{id:'test-id',tab:{id:1},frameId:0,url},resolve));
 const review=(question,parent=null)=>send('db-review',{question,parent,provider:'mock',expectedText:selected});
@@ -122,27 +121,6 @@ test('a chat without its own link (new or temporary) is captured but not saved',
  assert.deepEqual(await saved(url),['First','Second']);
  assert.ok(!Object.keys(await local.get(null)).includes(await sources.sourceKey(pageIdentity(url))));
 }));
-test('veritas is the default reader; defuddle runs only when chosen',async()=>{
- const original=chrome.scripting.executeScript,get=chrome.tabs.get,ran=[];let items=[{kind:'h2',text:'Title'},{kind:'p',text:'From defuddle'}];
- chrome.tabs.get=async()=>({id:1,url,active:true,incognito:false,status:'complete'});
- chrome.scripting.executeScript=async o=>{ran.push(o.files?.[0]||o.func.name);if(o.files)return [{result:null}];
-  return [{result:{capturePage:{url,title:'Ours',anchor:null,blocks:[{id:'b0',kind:'p',text:'From veritas'}]},readWithDefuddle:{title:'Theirs',author:'Ada',items},loadWholeChat:true}[o.func.name]}];};
- const press=async(full=false)=>{ran.length=0;assert.deepEqual(await new Promise(resolve=>onMessage.fn({type:'db-panel-capture',tabId:1,url,full},{id:'test-id',url:'chrome-extension://test-id/panel.html'},resolve)),{ok:true});return {...(await session.get('capture:1'))['capture:1'],...await sources.get(pageIdentity(url))};};
- try{
-  url='https://study.example/reader';let s=await press();
-  assert.deepEqual(s.blocks.map(b=>b.text),['From veritas']);assert.ok(!ran.includes('vendor/defuddle.js'));
-  await local.remove('reader');url='https://study.example/reader1';s=await press();
-  assert.deepEqual(s.blocks.map(b=>b.text),['From veritas']);assert.ok(!ran.includes('vendor/defuddle.js'));
-  await local.set({reader:'defuddle'});url='https://study.example/reader2';s=await press();
-  assert.deepEqual(ran,['capturePage','vendor/defuddle.js','readWithDefuddle','selection-ui.js']);
-  assert.deepEqual(s.blocks.map(b=>b.text),['Title','From defuddle']);assert.equal(s.title,'Ours');assert.equal(s.complete,true);
-  // Chat sites: Shift+C scrolls first; our own chat reader does not run; a chat without its own link is not saved.
-  url='https://claude.ai/chat/9';await press(true);
-  assert.deepEqual(ran,['capturePage','personal/chat-scroll.js','loadWholeChat','vendor/defuddle.js','readWithDefuddle','selection-ui.js']);assert.ok(await sources.get(url));
-  url='https://claude.ai/new';await press();assert.ok(!Object.keys(await local.get(null)).includes(await sources.sourceKey(url)));
-  items=[];url='https://study.example/empty';s=await press();assert.deepEqual(s.blocks.map(b=>b.text),['From veritas']);assert.match(s.warning,/found no text/);
- }finally{await local.set({reader:'veritas'});chrome.tabs.onRemoved.fn(1);chrome.scripting.executeScript=original;chrome.tabs.get=get;}
-});
 test('six large captures in different tabs never write text to the session',async()=>{
  const original=chrome.scripting.executeScript,get=chrome.tabs.get,set=session.set;let biggest=0;
  session.set=async x=>{biggest=Math.max(biggest,JSON.stringify(x).length);return set(x);};

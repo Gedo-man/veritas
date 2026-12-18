@@ -103,8 +103,6 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, sync_playwr
     captured = lambda: panel.locator('#blockCount', has_text=re.compile(r': [1-9]')).wait_for(timeout=20000)
     options = lambda: panel.locator('#anchor option').all_text_contents()
 
-    # These checks use the veritas reader (exact places in the page); defuddle is the default.
-    panel.goto(f'chrome-extension://{ext_id}/panel.html'); panel.evaluate("chrome.storage.local.set({reader: 'veritas'})")
     capture('/paper.pdf'); captured()
     assert options() == ['p. 1 · p: Residual learning.', 'p. 2 · p: Second page text.'], options()
     panel.locator('#question').fill('What is this?')

@@ -140,10 +140,6 @@ Bundled unchanged in `extension/vendor/`:
 | Library | License | Author | License file |
 |---------|---------|--------|--------------|
 | [pdf.js](https://github.com/mozilla/pdf.js) | Apache-2.0 | Mozilla | `extension/vendor/pdfjs-LICENSE.txt` |
-| [defuddle](https://github.com/kepano/defuddle) 0.19.13 | MIT | Steph Ango (kepano) | `extension/vendor/defuddle-LICENSE.txt` |
-
-defuddle is an optional second page reader: switch with the **Reader**
-button in the side panel. When it finds no text, the veritas reader is used.
 
 ## Release
 

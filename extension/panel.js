@@ -49,7 +49,7 @@ function invalidate() {
 
 function controls() {
     for (const id of ['question', 'review', 'askDirect']) $(id).disabled = busy || !pageKey;
-    for (const id of ['capture', 'modelChoice', 'readerChoice', 'unsaved', 'home']) {
+    for (const id of ['capture', 'modelChoice', 'unsaved', 'home']) {
         $(id).disabled = busy;
     }
     $('anchor').disabled = busy || !snapshot;
@@ -678,16 +678,7 @@ $('modelChoice').onclick = () => {
     invalidate();
     checkProvider().catch(report);
 };
-// Reader for the next capture: our own (default) or defuddle. worker.js reads the setting.
-const showReader = reader => { $('readerChoice').textContent = 'Reader: ' + (reader === 'defuddle' ? 'defuddle' : 'veritas'); };
-$('readerChoice').onclick = async () => {
-    try {
-        const reader = (await local.get('reader')).reader === 'defuddle' ? 'veritas' : 'defuddle';
-        await local.set({reader});
-        showReader(reader);
-    } catch (error) { report(error); }
-};
-local.get('reader').then(({reader}) => showReader(reader)).catch(report);
+local.remove('reader').catch(report);   // setting of the removed second reader
 $('unsaved').onchange = async () => {
     try {
         const enabled = $('unsaved').checked;

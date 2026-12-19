@@ -5,7 +5,7 @@ import {buildBlocks} from './pdf-blocks.js';
 import {setupMenu} from './menu.js';
 import * as sources from './sources.js';
 setupMenu();
-import {pageKey,pageIdentity,samePdf,samePage,readTree,requestAnswer,appendAnswer,matchingNodes,thread,prepareQuick,canonicalJSON} from './conversation.js';
+import {pageKey,pageIdentity,samePdf,samePage,readTree,requestAnswer,appendAnswer,matchingNodes,thread,prepareQuick,canonicalJSON,nextSummary} from './conversation.js';
 const session=chrome.storage.session;
 const reviews=new Map(), running=new Set(), readingChat=new Map();   // readingChat: tab id -> request of its full chat read
 chrome.storage.onChanged.addListener((changes,area)=>{if(area==='session'&&Object.keys(changes).some(k=>k.startsWith('qa:'))){chrome.tabs.query({}).then(tabs=>{for(const tab of tabs)if(tab.id)chrome.tabs.sendMessage(tab.id,{type:'db-refresh-anchors'},{frameId:0}).catch(()=>{});}).catch(()=>{});}});
@@ -57,7 +57,7 @@ async function quick(msg,sender){const id=sender.tab.id,t=await tabState(sender)
    const p=reviews.get(id);reviews.delete(id);if(!p||p.reviewId!==msg.reviewId||p.url!==url||p.key!==key||Date.now()-p.at>120000)throw Error('Review expired. Review again.');
    if(running.has(key))throw Error('Another question is running.');running.add(key);
    try{await snapshot(id,false,true);await tabState(sender);const before=await readTree(key);if((before.data.revision!==p.baseRevision||canonicalJSON(before.data.nodes)!==canonicalJSON(p.base)))throw Error('Conversation changed; review again.');
-   const result=await requestAnswer(p.body);const next=await appendAnswer({...p,key,result,stillCurrent:async()=>{try{await tabState(sender);return true;}catch{return false;}}});
+   const result=await requestAnswer(p.body);const summary=await nextSummary(p.base,p.parent,p.body.provider);const next=await appendAnswer({...p,key,result,summary,stillCurrent:async()=>{try{await tabState(sender);return true;}catch{return false;}}});
    return {ok:true,parent:next.parent,thread:thread(next.nodes,next.parent),options:matchingNodes(next.nodes,p.anchor,identity).map(n=>({id:n.id,question:n.question,parent:n.parent}))};
    }finally{running.delete(key);}
  }

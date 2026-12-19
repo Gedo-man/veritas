@@ -79,6 +79,14 @@ Enter = open). Asking with a question selected branches from it.
 
 Select Mock to test without an API key.
 
+Long conversations keep their context: the last 4 questions go to the
+model word for word, and older ones are folded into a short running
+summary by a cheap model (`gemini-3.5-flash-lite`; set `SUMMARY_MODEL`
+in the backend's environment to change it). Each answer keeps its own summary, so a
+branch starts from its parent's. **Advanced** shows the summary before
+sending and lets you leave it out. If the summary call fails, the
+older question is kept as plain text instead.
+
 ## Architecture
 
     Chrome extension

@@ -20,12 +20,25 @@ def exact(obj, keys):
     return obj
 
 
+def turn(t):
+    exact(t,('question','answer'));bounded(t['question'],2000);bounded(t['answer'],3500)
+
+
+def validate_summary(data):
+    """A request to fold one turn that left the raw window into the running summary."""
+    exact(data,('message','provider','summary','turn'))
+    if data['provider'] not in ADAPTERS:
+        raise ValueError('Unknown provider.')
+    bounded(data['summary'],4000); turn(data['turn'])
+    return data
+
+
 def validate(data):
     exact(data,('provider','context'))
     if not isinstance(data['provider'],str) or data['provider'] not in ADAPTERS:
         raise ValueError('Unknown provider.')
     c=data['context']
-    fields=('question','anchor','nearby','history','memory')
+    fields=('question','anchor','nearby','summary','history','memory')
     if isinstance(c,dict) and 'answer_style' in c:
         exact(c,(*fields,'answer_style'))
         if c['answer_style']!='brief': raise ValueError('Invalid answer style.')
@@ -38,8 +51,9 @@ def validate(data):
     for name,limit in [('nearby',2),('history',4)]:
         if not isinstance(c[name],list) or len(c[name])>limit: raise ValueError('Context exceeds limit.')
     for b in c['nearby']: block(b,2000)
+    bounded(c['summary'],4000)
     for t in c['history']:
-        exact(t,('question','answer'));bounded(t['question'],2000);bounded(t['answer'],3500)
+        turn(t)
     if c['memory'] != {}:
         raise ValueError('Learning memory is disabled.')
     return data

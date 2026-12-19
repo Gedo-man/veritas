@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from backend.validation import validate, normalize
+from backend.validation import validate, validate_summary, normalize
 from backend.providers import ADAPTERS, ProviderError, provider_health
 from backend.paths import key_candidates
 
@@ -93,6 +93,12 @@ def main():
         if message.get("message") == "provider-health":
             provider_health(message.get("provider"))
             send({"ok": True})
+            return
+
+        if message.get("message") == "summarize":
+            data = validate_summary(message)
+            summary = ADAPTERS[data["provider"]].summarize(data["summary"], data["turn"])
+            send({"summary": summary})
             return
 
         data = validate(message)

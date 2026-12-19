@@ -28,6 +28,7 @@ def payload():
                 "text": "Conditional probability"
             },
             "nearby": [],
+            "summary": "",
             "history": [],
             "memory": {}
         }
@@ -58,6 +59,14 @@ def native_exchange(frame):
 
 
 class ValidationTests(unittest.TestCase):
+
+    def test_summary_required_and_bounded(self):
+        p = payload()
+        del p["context"]["summary"]
+        self.assertRaises(ValueError, validate, p)
+        p = payload()
+        p["context"]["summary"] = "x" * 4001
+        self.assertRaises(ValueError, validate, p)
 
     def test_valid(self):
         self.assertEqual(validate(payload()), payload())
@@ -146,7 +155,37 @@ class ProviderTests(unittest.TestCase):
             )
 
 
+    def test_summary_uses_summary_model(self):
+        response = {"candidates": [{"content": {"parts": [{"text": '{"summary":"short"}'}]}}]}
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "fake", "SUMMARY_MODEL": "cheap-model"}), \
+                patch("backend.providers.post", return_value=response) as post:
+            result = GeminiAdapter().summarize("old", {"question": "q", "answer": "a"})
+        self.assertEqual(result, "short")
+        self.assertIn("/cheap-model:", post.call_args.args[0])
+
+    def test_summary_missing(self):
+        response = {"candidates": [{"content": {"parts": [{"text": '{"answer":"x"}'}]}}]}
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "fake"}), \
+                patch("backend.providers.post", return_value=response):
+            with self.assertRaises(ProviderError):
+                GeminiAdapter().summarize("", {"question": "q", "answer": "a"})
+
+
+def summarize(**change):
+    return {"message": "summarize", "provider": "mock", "summary": "Earlier: Bayes.",
+            "turn": {"question": "What is a prior?", "answer": "A belief."}, **change}
+
+
 class NativeMessagingTests(unittest.TestCase):
+
+    def test_summarize_mock(self):
+        self.assertEqual(native_request(summarize()),
+                         {"summary": "Earlier: Bayes. Asked: What is a prior?"})
+
+    def test_summarize_rejects_bad_input(self):
+        self.assertIn("error", native_request(summarize(summary="x" * 4001)))
+        self.assertIn("error", native_request(summarize(turn={"question": "q"})))
+        self.assertIn("error", native_request(summarize(extra=1)))
 
     def test_ping(self):
         self.assertEqual(

@@ -11,7 +11,7 @@
  * Never imported directly by content scripts.
  */
 
-import { buildPayload, lineage, newNode, resolveAnchor } from './model.js';
+import { buildPayload, lineage, newNode, resolveAnchor, droppedTurn, summaryOf, fallbackSummary, SUMMARY_LIMIT } from './model.js';
 import { routePage } from './router.js';
 
 const session = chrome.storage.session;
@@ -143,6 +143,22 @@ export async function requestAnswer(body) {
 }
 
 
+/**
+ * Work out the running summary for a new answer under `parent`.
+ * Only when a turn leaves the raw window is the cheap summary model called.
+ * If that call fails the answer is still saved: the turn is kept as plain text.
+ */
+export async function nextSummary(nodes, parent, provider) {
+    const previous = summaryOf(nodes, parent), turn = droppedTurn(nodes, parent);
+    if (!turn) return previous;
+    try {
+        const r = await chrome.runtime.sendNativeMessage(NATIVE_HOST, {message: 'summarize', provider, summary: previous, turn});
+        if (typeof r?.summary === 'string' && r.summary.trim()) return r.summary.slice(0, SUMMARY_LIMIT);
+    } catch {}
+    return fallbackSummary(previous, turn);
+}
+
+
 // ============================================================
 // 4. ANCHOR AND BRANCH OPERATIONS
 // ============================================================
@@ -225,6 +241,7 @@ export async function appendAnswer({
     anchor,
     parent,
     result,
+    summary = '',
     stillCurrent = async () => true
 }) {
     return navigator.locks.request(
@@ -255,7 +272,8 @@ export async function appendAnswer({
                 result.answer,
                 anchor,
                 [],
-                body.provider
+                body.provider,
+                summary
             );
 
             // Construct the updated conversation tree.

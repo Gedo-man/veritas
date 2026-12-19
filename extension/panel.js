@@ -1,5 +1,5 @@
 /** Side-panel controller. The selected node identifies the active branch. */
-import {requestAnswer, FREE_KEY, tabKey, pageIdentity, samePdf, sameAnchor, appendAnswer, readTree} from './conversation.js';
+import {requestAnswer, nextSummary, FREE_KEY, tabKey, pageIdentity, samePdf, sameAnchor, appendAnswer, readTree} from './conversation.js';
 import {lineage, buildPayload, resolveAnchor} from './model.js';
 import {renderGraph, hidePreview} from './graph-view.js';
 import {routePage} from './router.js';
@@ -373,7 +373,8 @@ async function submit() {
         if (generation !== request.generation) throw Error('Page changed; review again.');
         const result = await requestAnswer(request.body);
         if (generation !== request.generation) throw Error('Page changed; result discarded.');
-        const next = await appendAnswer({...request, result, stillCurrent: async () => generation === request.generation});
+        const summary = await nextSummary(request.base, request.parent, request.body.provider);
+        const next = await appendAnswer({...request, result, summary, stillCurrent: async () => generation === request.generation});
         if (generation !== request.generation) return;
         nodes = next.nodes;
         revision = next.revision;
@@ -473,6 +474,8 @@ function renderReview(request) {
 
     optional('Nearby text', 'nearby', [],
         items => items.map(b => b.text).join('\n\n'));
+
+    optional('Earlier conversation (summary)', 'summary', '', text => text);
 
     optional('Previous Q&A', 'history', [],
         items => items.map(n =>

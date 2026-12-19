@@ -35,6 +35,7 @@ MOCK = r'''
     mk('i', 'h', 12, 'What was the ImageNet top-5 error?'),
     mk('j', 'c', 13, 'Is the Euler discretisation exact?'),
   ];
+  list.at(-1).summary = 'Studied residual connections as an ODE: one block is one Euler step.';
   const tree = {nodes: Object.fromEntries(list.map(n => [n.id, n])), parent: null, revision: 'r'};
   const store = area => ({
     get: async k => { if (k === null) return {}; const keys = Array.isArray(k) ? k : [k]; const o = {};
@@ -83,6 +84,14 @@ with sync_playwright() as p:
         assert page.locator('[aria-selected="true"]').get_attribute('aria-label') == 'Is the Euler discretisation exact?'
         page.get_by_role('searchbox', name='Search conversations').fill('')
         if shots: page.screenshot(path=str(shots / f'thread-{scheme}.png'))
+        # Advanced shows the running summary stored on the open answer, and it can be left out.
+        page.get_by_role('button', name='Advanced').click()
+        card = page.locator('.context-card', has_text='Earlier conversation (summary)')
+        card.wait_for()
+        card.get_by_text('View content').click()
+        card.get_by_text('one block is one Euler step', exact=False).wait_for()
+        if shots: page.screenshot(path=str(shots / f'advanced-summary-{scheme}.png'))
+        page.keyboard.press('Escape')
         # Keyboard: Left goes to parent, Enter opens it.
         page.locator('[aria-selected="true"]').focus()
         page.keyboard.press('ArrowLeft')

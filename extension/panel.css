@@ -1,5 +1,11 @@
 /* Base layout */
 :root { color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; }
+/* One palette for the side panel and the page popup (selection-ui.js has the same values;
+   tests/palette.test.js checks they match): black, white and one blue. */
+:root { --bg: #fff; --fg: #000; --accent: #2563eb; --accent-fg: #fff; }
+@media (prefers-color-scheme: dark) { :root { --bg: #000; --fg: #fff; } }
+body { background: var(--bg); color: var(--fg); }
+textarea, select, input { background: var(--bg); color: var(--fg); }
 body { margin: 0; padding: 16px; max-width: 800px; }
 h2 { font-size: 16px; margin: 0 0 8px; }
 section, details { padding: 12px 0; }
@@ -11,11 +17,11 @@ button:disabled { opacity: .5; cursor: default; }
 
 /* Header and workspace navigation */
 header { display: flex; align-items: center; justify-content: space-between; gap: 5px; margin: -12px -6px 0 -12px; }   /* closer to the top corners */
-#blockCount { background: none; border: none; padding: 4px; color: CanvasText; font-size: 11px; margin: 0 0 0 4px; white-space: nowrap; flex-shrink: 0; }
+#blockCount { background: none; border: none; padding: 4px; color: var(--fg); font-size: 11px; margin: 0 0 0 4px; white-space: nowrap; flex-shrink: 0; }
 /* Summary of the page: an icon, with a yellow dot while it is being made. */
-#summaryButton { position: relative; display: inline-flex; flex-shrink: 0; margin: 0 auto 0 0; padding: 3px; border: none; border-radius: 6px; background: transparent; color: CanvasText; opacity: .7; }
+#summaryButton { position: relative; display: inline-flex; flex-shrink: 0; margin: 0 auto 0 0; padding: 3px; border: none; border-radius: 6px; background: transparent; color: var(--fg); opacity: .7; }
 #summaryButton:not(:disabled):hover { opacity: 1; background: #8882; }
-#summaryButton[data-state="busy"]::after { content: ''; position: absolute; top: 1px; right: 1px; width: 6px; height: 6px; border-radius: 50%; background: #eab308; }
+#summaryButton[data-state="busy"]::after { content: ''; position: absolute; top: 1px; right: 1px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 #summaryNote { font-size: 12px; opacity: .75; margin: 0 0 6px; }
 #summaryText[readonly] { opacity: .85; }
 .summary-edit { font-size: 12px; }
@@ -24,10 +30,10 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 #blockCount:disabled { opacity: .7; }
 #blockCount:not(:disabled):hover { text-decoration: underline; }
 /* Just a "C" until hovered; then the same pill grows out of it and darkens. */
-#capture { display: inline-flex; align-items: center; flex-shrink: 0; padding: 4px 8px; margin: 0; border: none; border-radius: 980px; background: transparent; color: CanvasText; font-size: 12px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; transition: background-color .35s ease, transform .15s ease; }
+#capture { display: inline-flex; align-items: center; flex-shrink: 0; padding: 4px 8px; margin: 0; border: none; border-radius: 980px; background: transparent; color: var(--fg); font-size: 12px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; transition: background-color .35s ease, transform .15s ease; }
 #capture span { max-width: 0; overflow: hidden; opacity: 0; transition: max-width .45s cubic-bezier(.25, .1, .25, 1), opacity .3s ease; }
-#capture:hover, #capture:focus-visible { background: color-mix(in srgb, CanvasText 12%, transparent); }
-#capture:active { background: color-mix(in srgb, CanvasText 20%, transparent); transform: scale(.97); }
+#capture:hover, #capture:focus-visible { background: color-mix(in srgb, var(--fg) 12%, transparent); }
+#capture:active { background: color-mix(in srgb, var(--fg) 20%, transparent); transform: scale(.97); }
 #capture:hover span, #capture:focus-visible span { max-width: 110px; opacity: 1; }
 @media (prefers-reduced-motion: reduce) { #capture, #capture span { transition: none; } }
 /* While the full label is open, the count gives up space so a narrow header still fits. */
@@ -35,18 +41,18 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 header #page { display: block; margin: 0 0 0 8px; }
 .website-button { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: none; border-radius: 6px; color: inherit; text-decoration: none; font-size: 15px; }
 .website-button img { width: 16px; height: 16px; object-fit: contain; }
-.home-button { display: inline-flex; align-items: center; justify-content: center; background: transparent; border: none; border-radius: 6px; color: CanvasText; opacity: .65; padding: 4px; margin: 0; }
+.home-button { display: inline-flex; align-items: center; justify-content: center; background: transparent; border: none; border-radius: 6px; color: var(--fg); opacity: .65; padding: 4px; margin: 0; }
 .home-button:hover { background: #8882; opacity: 1; }
 #sessionToggle { position: relative; display: inline-flex; align-items: center; justify-content: center; padding: 5px; margin: 0; border-radius: 6px; color: #888; cursor: pointer; background: transparent; }
 #sessionToggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 #sessionToggle:hover { background: #8882; }
-#sessionToggle:has(input:checked) { color: #d97706; background: #d9770620; }
+#sessionToggle:has(input:checked) { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 #sessionToggle:focus-within { outline: 2px solid currentColor; }
 #sessionToggle:has(input:disabled) { opacity: .4; cursor: default; }
 
 /* Conversation library and messages */
 #conversationList { display: flex; flex-direction: column; gap: 2px; margin: 10px 0; max-height: 55vh; overflow-y: auto; }
-.conversation-entry { display: flex; align-items: center; width: 100%; min-width: 0; padding: 9px 10px; margin: 0; text-align: left; background: transparent; border: none; border-radius: 7px; color: CanvasText; }
+.conversation-entry { display: flex; align-items: center; width: 100%; min-width: 0; padding: 9px 10px; margin: 0; text-align: left; background: transparent; border: none; border-radius: 7px; color: var(--fg); }
 .conversation-entry strong { font-weight: 400; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .conversation-entry:hover { background: #8882; }
 #thread article { margin: 20px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -56,7 +62,7 @@ header #page { display: block; margin: 0 0 0 8px; }
 .user-question { width: fit-content; max-width: 90%; margin-left: auto; padding: 10px 14px; border-radius: 14px; background: #8882; overflow-wrap: anywhere; }
 .user-question strong { font-weight: 400; }
 .question-reference { border-left: 3px solid #8888; padding-left: 9px; margin-bottom: 8px; font-size: 11px; opacity: .7; cursor: pointer; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-#anchorTooltip { position: fixed; box-sizing: border-box; left: 12px; right: 12px; z-index: 9999; padding: 14px; background: Canvas; color: CanvasText; border: 1px solid #8885; border-radius: 10px; box-shadow: 0 6px 24px #0003; font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; }
+#anchorTooltip { position: fixed; box-sizing: border-box; left: 12px; right: 12px; z-index: 9999; padding: 14px; background: var(--bg); color: var(--fg); border: 1px solid #8885; border-radius: 10px; box-shadow: 0 6px 24px #0003; font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; }
 
 /* Conversation map */
 #graphPanel { border-top: none; padding: 4px 0 8px; }
@@ -65,7 +71,7 @@ header #page { display: block; margin: 0 0 0 8px; }
 #graphPanel[data-mode="thread"] > summary { display: none; }   /* the count and fold header belong to home */
 #graphPanel[data-mode="thread"] { padding-top: 0; }
 /* Fold control as words, not symbols: "+N" on a folded question, "hide" on hover of an open one. */
-.graph-toggle { flex-shrink: 0; margin: 0; padding: 1px 7px; border: none; border-radius: 9px; background: #8883; color: CanvasText; font-size: 10px; line-height: 16px; }
+.graph-toggle { flex-shrink: 0; margin: 0; padding: 1px 7px; border: none; border-radius: 9px; background: #8883; color: var(--fg); font-size: 10px; line-height: 16px; }
 .graph-toggle:hover { background: #8885; }
 .graph-toggle[data-folded="false"] { display: none; background: transparent; opacity: .6; }
 .graph-row:hover .graph-toggle[data-folded="false"], .graph-row:focus-visible .graph-toggle[data-folded="false"] { display: inline-block; }
@@ -76,18 +82,18 @@ header #page { display: block; margin: 0 0 0 8px; }
 .graph-lanes { position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; overflow: visible; }
 .graph-lanes path { fill: none; stroke-width: 2; opacity: .45; stroke-linecap: round; }
 .graph-lanes path[data-active="true"] { opacity: 1; stroke-width: 2.6; }
-.graph-lanes circle { stroke: Canvas; stroke-width: 2; }
+.graph-lanes circle { stroke: var(--bg); stroke-width: 2; }
 .graph-lanes circle[data-active="false"] { opacity: .75; }
-.graph-lanes circle[data-current="true"] { stroke: CanvasText; stroke-width: 2; }
+.graph-lanes circle[data-current="true"] { stroke: var(--fg); stroke-width: 2; }
 .graph-row { position: absolute; left: 0; right: 0; height: 32px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding-right: 4px; border-radius: 7px; cursor: pointer; font-size: 12.5px; outline: none; }
 .graph-row:hover { background: #8881; }
-.graph-row:focus-visible { box-shadow: inset 0 0 0 2px #2563eb; }
-.graph-row[aria-selected="true"] { background: color-mix(in srgb, Canvas 86%, #2563eb); font-weight: 600; }
-.graph-row[data-active="true"]:not([aria-selected="true"]) { background: color-mix(in srgb, Canvas 94%, #2563eb); }
+.graph-row:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.graph-row[aria-selected="true"] { background: color-mix(in srgb, var(--bg) 86%, var(--accent)); font-weight: 600; }
+.graph-row[data-active="true"]:not([aria-selected="true"]) { background: color-mix(in srgb, var(--bg) 94%, var(--accent)); }
 .graph-row[data-dim="true"] { opacity: .5; }
 .graph-row[data-dim="true"]:hover, .graph-row[data-dim="true"]:focus-visible { opacity: 1; }
 .graph-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.graph-preview { position: fixed; left: 12px; right: 12px; z-index: 300; max-width: 560px; padding: 10px 12px; border: 1px solid #8885; border-radius: 10px; background: color-mix(in srgb, Canvas 94%, transparent); backdrop-filter: blur(12px); box-shadow: 0 6px 24px #0003; font-size: 12px; pointer-events: none; overflow-wrap: anywhere; }
+.graph-preview { position: fixed; left: 12px; right: 12px; z-index: 300; max-width: 560px; padding: 10px 12px; border: 1px solid #8885; border-radius: 10px; background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(12px); box-shadow: 0 6px 24px #0003; font-size: 12px; pointer-events: none; overflow-wrap: anywhere; }
 .graph-preview strong { display: block; margin-bottom: 4px; }
 .graph-preview p { margin: 0 0 6px; white-space: pre-wrap; opacity: .85; max-height: 160px; overflow: hidden; }
 .graph-preview small { opacity: .6; }
@@ -95,40 +101,40 @@ header #page { display: block; margin: 0 0 0 8px; }
 .empty-state p { font-size: 12px; }
 
 /* Composer and status */
-.question-composer { position: sticky; bottom: 0; margin-top: 12px; background: Canvas; padding: 10px 0; }
+.question-composer { position: sticky; bottom: 0; margin-top: 12px; background: var(--bg); padding: 10px 0; }
 .composer-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .model-switch { display: flex; align-items: center; gap: 8px; margin-right: auto; }
 #providerHealth { width: 12px; height: 12px; border-radius: 50%; background: #888; }
 #providerHealth[data-health="online"], #statusBar[data-state="ready"] #statusLight { background: #22c55e; }
-#providerHealth[data-health="checking"], #statusBar[data-state="busy"] #statusLight { background: #eab308; }
-#providerHealth[data-health="offline"], #statusBar[data-state="error"] #statusLight { background: #ef4444; }
-#askDirect, #send { background: #2563eb; color: white; border: none; border-radius: 6px; }
+#providerHealth[data-health="checking"], #statusBar[data-state="busy"] #statusLight { background: #888; }
+#providerHealth[data-health="offline"], #statusBar[data-state="error"] #statusLight { background: var(--accent); }
+#askDirect, #send { background: var(--accent); color: var(--accent-fg); border: none; border-radius: 6px; }
 #askDirect { display: inline-flex; align-items: center; padding: 7px 10px; }
-#attached { display: flex; align-items: center; gap: 6px; border-left: 3px solid #2563eb; padding-left: 8px; font-size: 11px; }
+#attached { display: flex; align-items: center; gap: 6px; border-left: 3px solid var(--accent); padding-left: 8px; font-size: 11px; }
 #attachedText { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .75; }
-#detach { background: none; border: none; color: CanvasText; padding: 2px 6px; margin: 0; }
+#detach { background: none; border: none; color: var(--fg); padding: 2px 6px; margin: 0; }
 #statusBar { order: 1; flex-basis: 100%; display: flex; align-items: center; gap: 5px; opacity: .7; }
 #status { font-size: 10px; overflow-wrap: anywhere; }
 #statusLight { width: 7px; height: 7px; flex-shrink: 0; border-radius: 50%; background: #888; }
-#statusBar[data-state="error"] #statusLight { box-shadow: 0 0 8px #ef4444; }
-#errorWindow { position: fixed; bottom: 16px; left: 12px; right: 12px; z-index: 200; padding: 16px; border: 2px solid #ef4444; border-radius: 10px; background: Canvas; color: CanvasText; box-shadow: 0 4px 20px #0004; overflow-wrap: anywhere; }
-#errorWindow strong { color: #ef4444; }
+#statusBar[data-state="error"] #statusLight { box-shadow: 0 0 8px var(--accent); }
+#errorWindow { position: fixed; bottom: 16px; left: 12px; right: 12px; z-index: 200; padding: 16px; border: 2px solid var(--accent); border-radius: 10px; background: var(--bg); color: var(--fg); box-shadow: 0 4px 20px #0004; overflow-wrap: anywhere; }
+#errorWindow strong { color: var(--accent); }
 
 /* Anchor selection and advanced request review */
-dialog { width: calc(100% - 48px); max-width: 500px; max-height: 85vh; overflow: auto; padding: 16px; border: 1px solid #8888; border-radius: 12px; background: Canvas; color: CanvasText; }
+dialog { width: calc(100% - 48px); max-width: 500px; max-height: 85vh; overflow: auto; padding: 16px; border: 1px solid #8888; border-radius: 12px; background: var(--bg); color: var(--fg); }
 dialog::backdrop { background: #0005; backdrop-filter: blur(5px); }
 dialog h3 { margin: 0 0 12px; }
 #showSource, #sourceNote { font-size: 12px; }
 #anchorContainer { position: relative; }
-#quote { display: none; position: absolute; top: 100%; left: 0; right: 0; z-index: 150; padding: 14px; border: 1px solid #8886; border-radius: 10px; background: color-mix(in srgb, Canvas 90%, transparent); backdrop-filter: blur(14px); box-shadow: 0 6px 24px #0003; color: CanvasText; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 300px; overflow-y: auto; }
+#quote { display: none; position: absolute; top: 100%; left: 0; right: 0; z-index: 150; padding: 14px; border: 1px solid #8886; border-radius: 10px; background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(14px); box-shadow: 0 6px 24px #0003; color: var(--fg); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 300px; overflow-y: auto; }
 /* Full captured text appears only after a short hover (same delay as FULL_TEXT_DELAY in panel.js). */
 #anchorContainer:hover #quote:not(:empty) { display: block; animation: show-full 0s .4s both; }
 @keyframes show-full { from { visibility: hidden; } to { visibility: visible; } }
-.toggle-button { position: relative; display: inline-block; font: inherit; font-size: 12px; border: 1px solid #8888; border-radius: 6px; padding: 6px 10px; margin: 8px 0; cursor: pointer; background: Canvas; color: CanvasText; }
+.toggle-button { position: relative; display: inline-block; font: inherit; font-size: 12px; border: 1px solid #8888; border-radius: 6px; padding: 6px 10px; margin: 8px 0; cursor: pointer; background: var(--bg); color: var(--fg); }
 .toggle-button input { position: absolute; opacity: 0; }
-.toggle-button:has(input:checked) { background: #2563eb; color: white; border-color: #2563eb; }
+.toggle-button:has(input:checked) { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
 .toggle-button:has(input:disabled) { opacity: .5; cursor: default; }
-.toggle-button:focus-within { outline: 2px solid #2563eb; }
+.toggle-button:focus-within { outline: 2px solid var(--accent); }
 .context-card { border: 1px solid #8886; border-radius: 8px; padding: 6px 10px; margin: 6px 0; }
 .card-head { display: flex; align-items: center; gap: 6px; }
 .card-head label { display: flex; flex: 1; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; }
@@ -141,7 +147,7 @@ dialog h3 { margin: 0 0 12px; }
   field-sizing: content; min-height: 2.9em; max-height: 2.9em; overflow: hidden; transition: max-height .15s; }
 .context-card:hover .card-body, .context-card:focus-within .card-body { max-height: 180px; overflow: auto; opacity: 1; }
 .context-card textarea.card-body { min-height: 2.9em; }
-.context-card textarea.card-body:focus { outline: 1px solid #2563eb88; border-radius: 4px; }
+.context-card textarea.card-body:focus { outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 4px; }
 .context-card[data-off="true"] .card-body { opacity: .35; max-height: 2.9em; overflow: hidden; }
 #reviewQuestionInput { margin-top: 8px; }
 .anchor-preview { margin: 4px 0 12px; font-size: 12px; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }

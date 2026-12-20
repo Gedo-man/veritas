@@ -37,16 +37,16 @@ MOCK = r'''
   ];
   list.at(-1).summary = 'Studied residual connections as an ODE: one block is one Euler step.';
   const tree = {nodes: Object.fromEntries(list.map(n => [n.id, n])), parent: null, revision: 'r'};
-  // The page's captured source; the user edited its summary and the page text changed since.
+  // The page's captured source, with its summary.
   // Kept in sessionStorage, so a saved edit survives reloading the panel.
   const source = JSON.parse(sessionStorage.getItem('source') || 'null') || {link: 'https://example.org/resnet', title: 'ResNet', complete: true,
     blocks: [{id: 'b1', text: anchor.text, kind: 'p', order: 0}],
-    summary: {hash: 'old', text: 'My own notes on ResNets.', edited: true, newer: {hash: 'new', text: 'ResNets add skip connections.\n- Depth trains well.'}}};
+    summary: {hash: 'old', text: 'ResNets add skip connections.\n- Depth trains well.'}};
   const store = area => ({
     get: async k => { if (k === null) return {}; const keys = Array.isArray(k) ? k : [k]; const o = {};
       for (const key of keys) {
         if (area === 'local' && String(key).startsWith('qa:') && !key.includes('unsaved')) o[key] = tree;
-        if (area === 'local' && String(key).startsWith('source:')) o[key] = source;
+        if (area === 'local' && String(key).startsWith('source:')) o[key] = JSON.parse(sessionStorage.getItem('source') || 'null') || source;
       } return o; },
     set: async x => { for (const [k, v] of Object.entries(x)) if (area === 'local' && k.startsWith('source:')) sessionStorage.setItem('source', JSON.stringify(v)); },
     remove: async () => {}
@@ -55,7 +55,8 @@ MOCK = r'''
   window.chrome = {
     storage: {session: store('session'), local: store('local'), onChanged: ev()},
     tabs: {query: async () => [{id: 1, url: 'https://example.org/resnet', title: 'ResNet'}], onActivated: ev(), onUpdated: ev()},
-    runtime: {sendNativeMessage: async () => ({ok: true}), sendMessage: async () => ({ok: true}), onMessage: ev()},
+    // The summary model "rewrites" by returning the previous summary it was given, marked.
+    runtime: {sendNativeMessage: async (host, body) => body.message === 'summarize-source' ? {summary: 'Rewritten: ' + body.previous} : {ok: true}, sendMessage: async () => ({ok: true}), onMessage: ev()},
     permissions: {request: async () => true}
   };
 })();
@@ -114,27 +115,19 @@ with sync_playwright() as p:
         page.mouse.move(5, 5)
         page.locator('[data-id="r3"] .graph-toggle').click()
         assert page.locator('[data-id="r3"] .graph-badge').inner_text() == '+2'
-        # Source summary: both versions are shown; "Use new" takes the new one.
+        # Source summary: an edit is saved, rewritten by the model with it as context, and kept after reload.
         page.get_by_role('button', name='Summary').click()
         dialog = page.locator('#summaryDialog')
-        assert dialog.get_by_label('Source summary').input_value() == 'My own notes on ResNets.'
-        dialog.get_by_text('Depth trains well.', exact=False).wait_for()
-        if shots: page.screenshot(path=str(shots / f'summary-choice-{scheme}.png'))
-        dialog.get_by_role('button', name='Use new').click()
-        assert dialog.get_by_label('Source summary').input_value().startswith('ResNets add skip connections.')
-        assert not dialog.locator('#summaryNewer').is_visible()
-        dialog.get_by_role('button', name='Close').click()
-        # An edit is saved, said so, and still there after the panel reloads.
-        page.get_by_role('button', name='Summary').click()
+        assert dialog.get_by_label('Source summary').input_value() == 'ResNets add skip connections.\n- Depth trains well.'
+        if shots: page.screenshot(path=str(shots / f'summary-{scheme}.png'))
         dialog.get_by_label('Source summary').press('End')
         dialog.get_by_label('Source summary').type('\n- My extra point.')
         dialog.get_by_role('button', name='Save').click()
-        page.locator('#status').get_by_text('Summary saved', exact=False).wait_for()
+        page.locator('#status').get_by_text('Summary updated.', exact=True).wait_for()
         page.reload()
         page.get_by_role('tree', name='Conversation map').wait_for()
         page.get_by_role('button', name='Summary').click()
-        assert dialog.get_by_label('Source summary').input_value().endswith('- My extra point.')
-        dialog.get_by_text('Your edited summary', exact=False).wait_for()
+        assert dialog.get_by_label('Source summary').input_value() == 'Rewritten: ResNets add skip connections.\n- Depth trains well.\n- My extra point.'
         dialog.get_by_role('button', name='Close').click()
         page.get_by_role('searchbox', name='Search conversations').fill('euler')
         page.get_by_role('searchbox', name='Search conversations').press('Enter')
@@ -143,7 +136,7 @@ with sync_playwright() as p:
         page.get_by_role('button', name='Advanced').click()
         card = page.locator('.context-card', has_text='Source summary')
         card.get_by_text('View content').click()
-        card.get_by_text('ResNets add skip connections.', exact=False).wait_for()
+        card.get_by_text('Rewritten: ResNets add skip connections.', exact=False).wait_for()
         if shots: page.screenshot(path=str(shots / f'advanced-source-summary-{scheme}.png'))
         card.get_by_role('checkbox').uncheck()
         page.keyboard.press('Escape')

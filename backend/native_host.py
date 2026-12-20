@@ -103,7 +103,7 @@ def main():
 
         if message.get("message") == "summarize-source":
             data = validate_source_summary(message)
-            summary = ADAPTERS[data["provider"]].summarize_source(data["title"], data["text"])
+            summary = ADAPTERS[data["provider"]].summarize_source(data["title"], data["text"], data["previous"])
             send({"summary": summary})
             return
 

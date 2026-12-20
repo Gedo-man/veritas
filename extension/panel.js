@@ -644,18 +644,19 @@ async function clearAll() {
     await load();
 }
 
-// Source summary: made after each capture, shown and edited in its own window.
-async function makeSummary(link) {
+// Source summary: made after each capture, and rewritten (with the old one as context)
+// when the page text changes or the user saves an edit. Shown and edited in its own window.
+async function makeSummary(link, rewrite = false) {
     if (summarizing === link) return;
     summarizing = link;
     summaryError = '';
     renderSummary();
     try {
-        const before = snapshot?.summary?.newer?.hash;
-        const stored = await sourceSummary.refresh(link, provider);
+        const before = snapshot?.summary?.text;
+        const stored = await sourceSummary.refresh(link, provider, rewrite);
         if (snapshot?.identity === link) {
             snapshot.summary = stored;
-            if (stored?.newer && stored.newer.hash !== before) status('The page changed. Open the summary to choose Use new or Keep mine.', 'ready');
+            if (stored && stored.text !== before) status(before ? 'Summary updated.' : 'Summary ready.', 'ready');
         }
     } catch (error) {
         if (snapshot?.identity === link) summaryError = String(error.message || error);
@@ -667,27 +668,26 @@ async function makeSummary(link) {
 
 function renderSummary() {
     const s = snapshot?.summary, making = Boolean(summarizing) && summarizing === snapshot?.identity;
-    $('summaryButton').dataset.state = making ? 'busy' : s?.newer ? 'choice' : '';
-    $('summaryNote').textContent = making ? 'Making the summary…'
+    $('summaryButton').dataset.state = making ? 'busy' : '';
+    $('summarySave').disabled = making;
+    $('summaryNote').textContent = making ? 'Updating the summary…'
         : summaryError ? 'Summary failed: ' + summaryError
         : !s ? 'No summary yet. Capture the page to make one, or write your own.'
-        : s.edited ? 'Your edited summary. It goes with every question on this page.'
-        : 'Made by the summary model. Edit it if you like; it goes with every question on this page.';
-    $('summaryNewer').hidden = !s?.newer;
-    $('summaryNewerText').textContent = s?.newer?.text || '';
+        : 'It goes with every question on this page. Edit it and press Save: the model rewrites it with your changes.';
     // Never overwrite what the user is typing.
     if (!$('summaryDialog').open || $('summaryText').value === shownSummary) $('summaryText').value = s?.text || '';
     shownSummary = s?.text || '';
 }
 
-async function storeSummary(summary) {
+// Save the user's text, then have the model rewrite the summary with it as the previous summary.
+async function saveSummary() {
     const link = snapshot?.identity;
     if (!link) return;
+    const summary = sourceSummary.edit(snapshot.summary, $('summaryText').value);
     await sources.setSummary(link, summary);
     snapshot.summary = summary;
-    shownSummary = '';
-    $('summaryText').value = '';
-    renderSummary();
+    $('summaryDialog').close();
+    await makeSummary(link, true);
 }
 
 // Items of the toolbar icon's right-click menu (menu.js), by id.
@@ -716,10 +716,7 @@ $('showSource').onclick = showChosen;
 $('blockCount').onclick = openAnchorPicker;
 $('summaryButton').onclick = () => { $('summaryText').value = shownSummary = snapshot?.summary?.text || ''; renderSummary(); $('summaryDialog').showModal(); };
 $('summaryClose').onclick = () => $('summaryDialog').close();
-$('summarySave').onclick = () => storeSummary(sourceSummary.edit(snapshot?.summary, $('summaryText').value))
-    .then(() => { $('summaryDialog').close(); status('Summary saved. It goes with every question on this page.', 'ready'); }, report);
-$('summaryUseNew').onclick = () => storeSummary(sourceSummary.choose(snapshot.summary, true)).catch(report);
-$('summaryKeep').onclick = () => storeSummary(sourceSummary.choose(snapshot.summary, false)).catch(report);
+$('summarySave').onclick = () => saveSummary().catch(report);
 floatOnHover($('attachedText'), () => picked?.text || '');
 $('detach').onclick = () => { picked = null; removeTooltip(); invalidate(); controls(); };
 $('question').oninput = () => { invalidate(); controls(); };

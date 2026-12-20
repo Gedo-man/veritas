@@ -188,6 +188,16 @@ class ProviderTests(unittest.TestCase):
             result = GeminiAdapter().summarize_source("Bayes", "text")
         self.assertEqual(result, "About priors.\n\n- A prior is a belief.\n- Posteriors follow.")
         self.assertIn("/cheap-model:", post.call_args.args[0])
+        sent = json.loads(post.call_args.args[2]["contents"][0]["parts"][0]["text"])
+        self.assertNotIn("previous_summary", sent)
+
+    def test_source_summary_sends_previous_summary(self):
+        response = {"candidates": [{"content": {"parts": [{"text": '{"overview":"New.","points":[]}'}]}}]}
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "fake"}), \
+                patch("backend.providers.post", return_value=response) as post:
+            GeminiAdapter().summarize_source("Bayes", "text", "My notes")
+        sent = json.loads(post.call_args.args[2]["contents"][0]["parts"][0]["text"])
+        self.assertEqual(sent["previous_summary"], "My notes")
 
     def test_source_summary_missing_overview(self):
         response = {"candidates": [{"content": {"parts": [{"text": '{"points":[]}'}]}}]}
@@ -199,7 +209,7 @@ class ProviderTests(unittest.TestCase):
 
 def summarize_source(**change):
     return {"message": "summarize-source", "provider": "mock", "title": "Bayes",
-            "text": "Priors.\nPosteriors.", **change}
+            "text": "Priors.\nPosteriors.", "previous": "", **change}
 
 
 def summarize(**change):
@@ -221,11 +231,14 @@ class NativeMessagingTests(unittest.TestCase):
     def test_summarize_source_mock(self):
         self.assertEqual(native_request(summarize_source()),
                          {"summary": "Bayes: 19 characters of text.\n\n- Priors."})
+        self.assertEqual(native_request(summarize_source(previous="My notes")),
+                         {"summary": "Bayes: 19 characters of text.\n\n- Priors.\n- Kept from the previous summary."})
 
     def test_summarize_source_rejects_bad_input(self):
         self.assertIn("error", native_request(summarize_source(text="x" * 60001)))
         self.assertIn("error", native_request(summarize_source(text="  ")))
         self.assertIn("error", native_request(summarize_source(title="x" * 301)))
+        self.assertIn("error", native_request(summarize_source(previous="x" * 4001)))
         self.assertIn("error", native_request(summarize_source(extra=1)))
 
     def test_ping(self):

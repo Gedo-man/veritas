@@ -17,7 +17,7 @@ globalThis.chrome = {
     runtime: {sendNativeMessage: async (host, body) => { sent.push(body); return reply(body); }}
 };
 const sources = await import('../extension/sources.js');
-const {parts, step, withNew, choose, edit, refresh, fingerprint} = await import('../extension/source-summary.js');
+const {parts, edit, refresh, fingerprint} = await import('../extension/source-summary.js');
 const {buildPayload} = await import('../extension/model.js');
 
 const page = (texts, link = 'https://e.org/a') => sources.save(link, {title: 'T', complete: true, blocks: texts.map(text => ({text, kind: 'p'}))});
@@ -29,19 +29,9 @@ test('parts: one line per block, split only between blocks', () => {
     assert.deepEqual(parts([]), []);
 });
 
-test('step / withNew / choose: reuse, replace, or offer when the user edited', () => {
-    assert.equal(step(undefined, 'h1'), 'replace');
-    const made = withNew(undefined, 'h1', 'auto');
-    assert.deepEqual(made, {hash: 'h1', text: 'auto', edited: false});
-    assert.equal(step(made, 'h1'), 'keep');
-    assert.deepEqual(withNew(made, 'h2', 'auto2'), {hash: 'h2', text: 'auto2', edited: false});
-    const mine = edit(made, 'mine');
-    assert.equal(step(mine, 'h2'), 'offer');
-    const both = withNew(mine, 'h2', 'auto2');
-    assert.deepEqual(both, {hash: 'h1', text: 'mine', edited: true, newer: {hash: 'h2', text: 'auto2'}});
-    assert.equal(step(both, 'h2'), 'keep');               // asked once, not again for the same text
-    assert.deepEqual(choose(both, true), {hash: 'h2', text: 'auto2', edited: false});
-    assert.deepEqual(choose(both, false), {hash: 'h2', text: 'mine', edited: true});
+test('edit keeps the hash and the length limit', () => {
+    assert.deepEqual(edit({hash: 'h', text: 'old'}, 'mine'), {hash: 'h', text: 'mine'});
+    assert.deepEqual(edit(undefined, 'mine'), {hash: '', text: 'mine'});
     assert.equal(edit(undefined, 'x'.repeat(5000)).text.length, 4000);
 });
 
@@ -50,7 +40,7 @@ test('refresh: one call per capture, reused while the text is the same', async (
     await page(['First block.', 'Second block.']);
     const s = await refresh('https://e.org/a', 'mock');
     assert.equal(sent.length, 1);
-    assert.deepEqual(sent[0], {message: 'summarize-source', provider: 'mock', title: 'T', text: 'First block.\nSecond block.'});
+    assert.deepEqual(sent[0], {message: 'summarize-source', provider: 'mock', title: 'T', text: 'First block.\nSecond block.', previous: ''});
     assert.equal(s.text, 'S1');
     await page(['First block.', 'Second block.']);              // same text again: kept, no call
     assert.equal((await refresh('https://e.org/a', 'mock')).text, 'S1');
@@ -59,15 +49,19 @@ test('refresh: one call per capture, reused while the text is the same', async (
     assert.equal(saved.summary.hash, await fingerprint(saved));
 });
 
-test('refresh: an edited summary is kept and the new one is offered', async () => {
+test('refresh: changed text or a saved edit rewrites it, with the old summary as context', async () => {
     sent.length = 0;
-    await page(['One.'], 'https://e.org/edit');
-    await refresh('https://e.org/edit', 'mock');
-    await sources.setSummary('https://e.org/edit', edit((await sources.get('https://e.org/edit')).summary, 'My notes'));
-    await page(['One.', 'Two.'], 'https://e.org/edit');
-    const s = await refresh('https://e.org/edit', 'mock');
-    assert.equal(s.text, 'My notes');
-    assert.equal(s.newer.text, 'S2');
+    const link = 'https://e.org/edit';
+    await page(['One.'], link);
+    await refresh(link, 'mock');
+    await sources.setSummary(link, edit((await sources.get(link)).summary, 'My notes'));
+    let s = await refresh(link, 'mock', true);                  // Save: rewritten at once
+    assert.equal(sent.at(-1).previous, 'My notes');
+    assert.equal(s.text, 'S2');
+    await page(['One.', 'Two.'], link);                          // the page changed: rewritten
+    s = await refresh(link, 'mock');
+    assert.deepEqual([sent.length, sent.at(-1).previous, sent.at(-1).text, s.text], [3, 'S2', 'One.\nTwo.', 'S3']);
+    assert.equal(s.newer, undefined);
 });
 
 test('refresh: a big source is summarized by part, then merged', async () => {
@@ -79,6 +73,7 @@ test('refresh: a big source is summarized by part, then merged', async () => {
     assert.ok(sent.slice(0, 2).every(m => m.text.length <= 60000));
     assert.ok(sent[1].text.startsWith('Block 24 '));
     assert.equal(sent[2].text, 'Part 1:\nS1\n\nPart 2:\nS2');
+    assert.deepEqual(sent.map(m => m.previous), ['', '', '']);      // no old summary yet
     assert.equal(s.text, 'S3');
 });
 

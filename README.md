@@ -91,10 +91,11 @@ Each captured page or PDF gets a **source summary**: a short overview
 and key points. The same cheap model makes it once per capture, from
 as much text as fits in one request (a very long source is summarized
 in parts, then merged). It is
-made again only when the captured text changes. Open it with the
-summary icon next to the block count, and edit it if you like. If the
-page changes after you edited it, both versions are shown: choose
-**Use new** or **Keep mine**. It goes with every question on the page,
+made again only when the captured text changes, with the old summary
+given to the model as context, so what you added is kept while it
+still fits. Open it with the summary icon next to the block count and
+edit it: when you press Save, the model rewrites it with your changes.
+It goes with every question on the page,
 and **Advanced** shows it as its own card that you can leave out.
 
 ## Architecture

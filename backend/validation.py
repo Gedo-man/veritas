@@ -38,10 +38,10 @@ SOURCE_PART_LIMIT = 60000   # one native message stays well under 256 KB
 
 def validate_source_summary(data):
     """A request to summarize one part of a captured source (or the summaries of its parts)."""
-    exact(data,('message','provider','title','text'))
+    exact(data,('message','provider','title','text','previous'))
     if data['provider'] not in ADAPTERS:
         raise ValueError('Unknown provider.')
-    bounded(data['title'],300)
+    bounded(data['title'],300); bounded(data['previous'],4000)
     if not bounded(data['text'],SOURCE_PART_LIMIT).strip():
         raise ValueError('Source text required.')
     return data

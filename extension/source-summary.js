@@ -1,12 +1,10 @@
 /**
  * Source summary: a short overview and key points of one captured page or PDF,
- * made by the cheap summary model once per capture.
+ * made by the cheap summary model.
  *
- * Stored on the source record (sources.js) as
- *   {hash, text, edited}                       hash = fingerprint of the captured text
- *   {hash, text, edited: true, newer: {hash, text}}
- * `newer` exists only when the user edited the summary and the page text then changed:
- * the panel shows both and the user picks "Use new" or "Keep mine".
+ * Stored on the source record (sources.js) as {hash, text}; hash = fingerprint of the captured text.
+ * When the text changes, or the user saves an edit, the whole source is summarized again with the
+ * old summary passed in, so the user's additions are kept when still relevant. The new one replaces it.
  */
 import * as sources from './sources.js';
 
@@ -30,50 +28,35 @@ export function parts(blocks, limit = PART_LIMIT) {
     return out;
 }
 
-/** 'keep': up to date. 'replace': make a new one. 'offer': make one and ask the user (they edited theirs). */
-export function step(summary, hash) {
-    if (summary?.hash === hash || summary?.newer?.hash === hash) return 'keep';
-    return summary?.edited ? 'offer' : 'replace';
-}
+/** The user's own text, kept with the hash it was made for. */
+export const edit = (summary, text) => ({hash: summary?.hash || '', text: text.slice(0, SUMMARY_TEXT_LIMIT)});
 
-/** The stored summary after a new one (`text` for `hash`) was made. */
-export const withNew = (summary, hash, text) =>
-    step(summary, hash) === 'offer' ? {...summary, newer: {hash, text}} : {hash, text, edited: false};
-
-/** The user's answer to "Use new" / "Keep mine". */
-export const choose = (summary, useNew) => useNew
-    ? {hash: summary.newer.hash, text: summary.newer.text, edited: false}
-    : {hash: summary.newer.hash, text: summary.text, edited: true};
-
-/** The user's own text. It stays until the page text changes and they choose again. */
-export const edit = (summary, text) => ({...summary, hash: summary?.hash || '', text: text.slice(0, SUMMARY_TEXT_LIMIT), edited: true});
-
-async function ask(provider, title, text) {
-    const r = await chrome.runtime.sendNativeMessage(NATIVE_HOST, {message: 'summarize-source', provider, title, text});
+async function ask(provider, title, text, previous = '') {
+    const r = await chrome.runtime.sendNativeMessage(NATIVE_HOST, {message: 'summarize-source', provider, title, text, previous});
     if (typeof r?.summary !== 'string' || !r.summary.trim()) throw Error(r?.error || 'The summary model returned nothing.');
     return r.summary;
 }
 
 /**
- * Make the summary of the page's source if its text changed. One request when the text fits,
- * else one per part and one more to merge them. Returns the stored summary (or null: no source).
+ * Summarize the page's source if its text changed (or always, with `rewrite`). One request when
+ * the text fits, else one per part and one more to merge them; the old summary goes with the last one.
+ * Returns the stored summary, or null when there is no source.
  */
-export async function refresh(link, provider) {
+export async function refresh(link, provider, rewrite = false) {
     const source = await sources.get(link);
     if (!source?.blocks.length) return null;
     const hash = await fingerprint(source);
-    if (step(source.summary, hash) === 'keep') return source.summary;
-    const title = (source.title || '').slice(0, 300);
+    if (!rewrite && source.summary?.hash === hash) return source.summary;
+    const title = (source.title || '').slice(0, 300), previous = source.summary?.text || '';
     const pieces = parts(source.blocks);
     let text;
-    if (pieces.length === 1) text = await ask(provider, title, pieces[0]);
+    if (pieces.length === 1) text = await ask(provider, title, pieces[0], previous);
     else {
         const each = [];
         for (const [i, piece] of pieces.entries()) each.push(`Part ${i + 1}:\n` + await ask(provider, title, piece));
-        text = await ask(provider, title, each.join('\n\n').slice(0, PART_LIMIT));
+        text = await ask(provider, title, each.join('\n\n').slice(0, PART_LIMIT), previous);
     }
-    const latest = await sources.get(link);          // the user may have edited it meanwhile
-    const summary = withNew(latest?.summary, hash, text.slice(0, SUMMARY_TEXT_LIMIT));
+    const summary = {hash, text: text.slice(0, SUMMARY_TEXT_LIMIT)};
     await sources.setSummary(link, summary);
     return summary;
 }

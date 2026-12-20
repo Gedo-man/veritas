@@ -358,7 +358,7 @@ function prepareRequest(openEditor) {
     const blocks = snapshot?.blocks || [];
     const i = blocks.findIndex(b => sameAnchor(b, anchor));
     const nearby = $('nearby').checked && i >= 0 ? [blocks[i - 1], blocks[i + 1]].filter(Boolean) : [];
-    const body = buildPayload({provider, question, anchor, nearby, nodes, parent, sourceSummary: snapshot?.summary?.text || ''});
+    const body = buildPayload({provider, question, anchor, nearby, nodes, parent, sourceSummary: sourceSummary.forPrompt(snapshot?.summary)});
     pending = {
         body, anchor: anchor && {...anchor, pageUrl: pageIdentity(tab.url)},
         base: nodes, baseRevision: revision, parent, key: pageKey, generation
@@ -673,21 +673,24 @@ function renderSummary() {
     $('summaryNote').textContent = making ? 'Updating the summary…'
         : summaryError ? 'Summary failed: ' + summaryError
         : !s ? 'No summary yet. Capture the page to make one, or write your own.'
-        : 'It goes with every question on this page. Edit it and press Save: the model rewrites it with your changes.';
+        : 'It goes with every question on this page, with your note below it.';
     // Never overwrite what the user is typing.
     if (!$('summaryDialog').open || $('summaryText').value === shownSummary) $('summaryText').value = s?.text || '';
     shownSummary = s?.text || '';
+    if (!$('summaryDialog').open) $('summaryMine').value = s?.note || '';
 }
 
-// Save the user's text, then have the model rewrite the summary with it as the previous summary.
+// Save the note word for word. If the summary text was edited too, the model rewrites it with the edit as context.
 async function saveSummary() {
     const link = snapshot?.identity;
     if (!link) return;
-    const summary = sourceSummary.edit(snapshot.summary, $('summaryText').value);
+    const edited = $('summaryText').value !== (snapshot.summary?.text || '');
+    const summary = sourceSummary.withNote(sourceSummary.edit(snapshot.summary, $('summaryText').value), $('summaryMine').value);
     await sources.setSummary(link, summary);
     snapshot.summary = summary;
     $('summaryDialog').close();
-    await makeSummary(link, true);
+    if (edited) await makeSummary(link, true);
+    else status('Note saved. It goes with the summary in every question on this page.', 'ready');
 }
 
 // Items of the toolbar icon's right-click menu (menu.js), by id.
@@ -714,7 +717,19 @@ $('capture').onclick = event => capture(event.shiftKey);
 $('anchor').onchange = () => { updateQuote(); showChosen(); };
 $('showSource').onclick = showChosen;
 $('blockCount').onclick = openAnchorPicker;
-$('summaryButton').onclick = () => { $('summaryText').value = shownSummary = snapshot?.summary?.text || ''; renderSummary(); $('summaryDialog').showModal(); };
+$('summaryButton').onclick = () => {
+    $('summaryText').value = shownSummary = snapshot?.summary?.text || '';
+    $('summaryMine').value = snapshot?.summary?.note || '';
+    $('summaryText').readOnly = true;            // editing starts with the Edit button
+    $('summaryEditAsk').hidden = true;
+    $('summaryEdit').hidden = false;
+    renderSummary();
+    $('summaryDialog').showModal();
+};
+// Edit first asks which is meant: fixing the summary, or adding the user's own thoughts to My note.
+$('summaryEdit').onclick = () => { $('summaryEditAsk').hidden = false; $('summaryEdit').hidden = true; };
+$('summaryEditYes').onclick = () => { $('summaryEditAsk').hidden = true; $('summaryText').readOnly = false; $('summaryText').focus(); };
+$('summaryToNote').onclick = () => { $('summaryEditAsk').hidden = true; $('summaryEdit').hidden = false; $('summaryMine').focus(); };
 $('summaryClose').onclick = () => $('summaryDialog').close();
 $('summarySave').onclick = () => saveSummary().catch(report);
 floatOnHover($('attachedText'), () => picked?.text || '');

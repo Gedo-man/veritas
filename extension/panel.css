@@ -17,6 +17,10 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 #summaryButton:not(:disabled):hover { opacity: 1; background: #8882; }
 #summaryButton[data-state="busy"]::after { content: ''; position: absolute; top: 1px; right: 1px; width: 6px; height: 6px; border-radius: 50%; background: #eab308; }
 #summaryNote { font-size: 12px; opacity: .75; margin: 0 0 6px; }
+#summaryText[readonly] { opacity: .85; }
+.summary-edit { font-size: 12px; }
+.summary-ask { border: 1px solid #8886; border-radius: 8px; padding: 8px 10px; margin: 4px 0 8px; font-size: 12px; }
+.summary-ask p { margin: 0 0 6px; }
 #blockCount:disabled { opacity: .7; }
 #blockCount:not(:disabled):hover { text-decoration: underline; }
 /* Just a "C" until hovered; then the same pill grows out of it and darkens. */

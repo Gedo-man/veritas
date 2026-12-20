@@ -17,7 +17,7 @@ globalThis.chrome = {
     runtime: {sendNativeMessage: async (host, body) => { sent.push(body); return reply(body); }}
 };
 const sources = await import('../extension/sources.js');
-const {parts, edit, refresh, fingerprint} = await import('../extension/source-summary.js');
+const {parts, edit, refresh, fingerprint, forPrompt, withNote} = await import('../extension/source-summary.js');
 const {buildPayload} = await import('../extension/model.js');
 
 const page = (texts, link = 'https://e.org/a') => sources.save(link, {title: 'T', complete: true, blocks: texts.map(text => ({text, kind: 'p'}))});
@@ -62,6 +62,28 @@ test('refresh: changed text or a saved edit rewrites it, with the old summary as
     s = await refresh(link, 'mock');
     assert.deepEqual([sent.length, sent.at(-1).previous, sent.at(-1).text, s.text], [3, 'S2', 'One.\nTwo.', 'S3']);
     assert.equal(s.newer, undefined);
+});
+
+test('My note: kept word for word through rewrites, and sent after the summary', async () => {
+    const link = 'https://e.org/note';
+    await page(['Alpha.'], link);
+    await refresh(link, 'mock');
+    await sources.setSummary(link, withNote((await sources.get(link)).summary, '  Check the 2019 erratum.  '));
+    await page(['Alpha.', 'Beta.'], link);
+    const s = await refresh(link, 'mock');                      // page changed: summary redone, note untouched
+    assert.equal(s.note, 'Check the 2019 erratum.');
+    assert.ok(!sent.at(-1).previous.includes('erratum'));       // the model never sees the note
+    assert.equal(forPrompt(s), s.text + '\n\nMy note on the summary:\nCheck the 2019 erratum.');
+    assert.equal(withNote(s, ' ').note, undefined);             // empty note removes it
+});
+
+test('forPrompt fits summary and note in 4000 characters, note kept whole', () => {
+    assert.equal(forPrompt(undefined), '');
+    assert.equal(forPrompt({text: 'S'}), 'S');
+    const p = forPrompt({text: 'x'.repeat(4000), note: 'n'.repeat(1000)});
+    assert.equal(p.length, 4000);
+    assert.ok(p.endsWith('My note on the summary:\n' + 'n'.repeat(1000)));
+    assert.equal(withNote({}, 'n'.repeat(2000)).note.length, 1000);
 });
 
 test('refresh: a big source is summarized by part, then merged', async () => {

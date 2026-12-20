@@ -120,6 +120,11 @@ with sync_playwright() as p:
         dialog = page.locator('#summaryDialog')
         assert dialog.get_by_label('Source summary').input_value() == 'ResNets add skip connections.\n- Depth trains well.'
         if shots: page.screenshot(path=str(shots / f'summary-{scheme}.png'))
+        # Edit first asks: fix the summary, or add to My note.
+        dialog.get_by_role('button', name='Edit', exact=True).click()
+        dialog.get_by_text("Edit the summary only if it's inaccurate", exact=False).wait_for()
+        if shots: page.screenshot(path=str(shots / f'summary-edit-ask-{scheme}.png'))
+        dialog.get_by_role('button', name='Edit summary').click()
         dialog.get_by_label('Source summary').press('End')
         dialog.get_by_label('Source summary').type('\n- My extra point.')
         dialog.get_by_role('button', name='Save').click()
@@ -128,6 +133,18 @@ with sync_playwright() as p:
         page.get_by_role('tree', name='Conversation map').wait_for()
         page.get_by_role('button', name='Summary').click()
         assert dialog.get_by_label('Source summary').input_value() == 'Rewritten: ResNets add skip connections.\n- Depth trains well.\n- My extra point.'
+        # My note: saved word for word, no rewrite, still there after reload.
+        dialog.get_by_role('button', name='Edit', exact=True).click()
+        dialog.get_by_role('button', name='Add to My note').click()
+        page.keyboard.type('Compare with DenseNet.')
+        if shots: page.screenshot(path=str(shots / f'summary-note-{scheme}.png'))
+        dialog.get_by_role('button', name='Save').click()
+        page.locator('#status').get_by_text('Note saved.', exact=False).wait_for()
+        page.reload()
+        page.get_by_role('tree', name='Conversation map').wait_for()
+        page.get_by_role('button', name='Summary').click()
+        assert dialog.get_by_label('My note on the summary').input_value() == 'Compare with DenseNet.'
+        assert dialog.get_by_label('Source summary').input_value().startswith('Rewritten: ResNets')
         dialog.get_by_role('button', name='Close').click()
         page.get_by_role('searchbox', name='Search conversations').fill('euler')
         page.get_by_role('searchbox', name='Search conversations').press('Enter')
@@ -137,6 +154,7 @@ with sync_playwright() as p:
         card = page.locator('.context-card', has_text='Source summary')
         card.get_by_text('View content').click()
         card.get_by_text('Rewritten: ResNets add skip connections.', exact=False).wait_for()
+        card.get_by_text('My note on the summary:\nCompare with DenseNet.', exact=False).wait_for()
         if shots: page.screenshot(path=str(shots / f'advanced-source-summary-{scheme}.png'))
         card.get_by_role('checkbox').uncheck()
         page.keyboard.press('Escape')

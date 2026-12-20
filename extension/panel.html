@@ -96,7 +96,17 @@
     <dialog id="summaryDialog">
         <h3>Source summary</h3>
         <p id="summaryNote" role="status"></p>
-        <textarea id="summaryText" maxlength="4000" rows="12" aria-label="Source summary"></textarea>
+        <textarea id="summaryText" maxlength="4000" rows="10" aria-label="Source summary" readonly></textarea>
+        <button id="summaryEdit" class="summary-edit">Edit</button>
+        <div id="summaryEditAsk" class="summary-ask" hidden>
+            <p>Edit the summary only if it's inaccurate or missing something from the page. For your own thoughts or context that isn't on the page, use My note (kept word for word).</p>
+            <div class="dialog-actions">
+                <button id="summaryToNote">Add to My note</button>
+                <button id="summaryEditYes">Edit summary</button>
+            </div>
+        </div>
+        <label for="summaryMine">My note on the summary <small>(kept word for word)</small></label>
+        <textarea id="summaryMine" maxlength="1000" rows="3" placeholder="Anything the summary misses or gets wrong…"></textarea>
         <div class="dialog-actions">
             <button id="summaryClose">Close</button>
             <button id="summarySave">Save</button>

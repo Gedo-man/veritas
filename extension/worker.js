@@ -4,6 +4,7 @@ import {withChat} from './chat-blocks.js';
 import {buildBlocks} from './pdf-blocks.js';
 import {setupMenu} from './menu.js';
 import * as sources from './sources.js';
+import {forPrompt} from './source-summary.js';
 setupMenu();
 import {pageKey,pageIdentity,samePdf,samePage,readTree,requestAnswer,appendAnswer,matchingNodes,thread,prepareQuick,canonicalJSON,nextSummary} from './conversation.js';
 const session=chrome.storage.session;
@@ -74,7 +75,7 @@ async function quick(msg,sender){const id=sender.tab.id,t=await tabState(sender)
  if(msg.type!=='db-review')throw Error('Unknown action.');
  if(typeof msg.question!=='string'||!msg.question.trim()||msg.question.length>2000||!['mock','gemini'].includes(msg.provider))throw Error('Invalid question or provider.');
  const parent=msg.parent||null;if(parent&&!matches.some(n=>n.id===parent))throw Error('Branch changed. Resume the selection again.');
- const sourceSummary=(await sources.get(identity))?.summary?.text||'';
+ const sourceSummary=forPrompt((await sources.get(identity))?.summary);
  const body=prepareQuick({provider:msg.provider,question:msg.question.trim(),anchor,nodes,parent,sourceSummary,includeMemory:msg.includeMemory===true});body.context.answer_style='brief';
  const reviewId=crypto.randomUUID();reviews.set(id,{reviewId,at:Date.now(),url,key,base:nodes,baseRevision:data.revision,body,anchor,parent});return {ok:true,reviewId,body};
 }

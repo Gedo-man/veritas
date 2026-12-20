@@ -130,6 +130,7 @@ textarea{font:inherit;width:100%;min-height:64px;max-height:200px;resize:vertica
         item('Your question (' + (c.question || '').length + ' characters)');
         if (c.anchor?.text) item('The selected text (' + c.anchor.text.length + ' characters)');
         if (c.nearby?.length) item(c.nearby.length + ' nearby block' + (c.nearby.length > 1 ? 's' : ''));
+        if (c.source_summary) item('A summary of this page (' + c.source_summary.length + ' characters)');
         if (c.summary) item('A summary of older turns (' + c.summary.length + ' characters)');
         item((c.history?.length || 0) + ' earlier turn' + (c.history?.length === 1 ? '' : 's') + ' of this conversation');
         const raw = document.createElement('details');

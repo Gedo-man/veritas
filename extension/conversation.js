@@ -207,7 +207,8 @@ export function prepareQuick({
     question,
     anchor,
     nodes,
-    parent
+    parent,
+    sourceSummary = ''
 }) {
     return buildPayload({
         provider,
@@ -215,7 +216,8 @@ export function prepareQuick({
         anchor,
         nearby: [],
         nodes,
-        parent
+        parent,
+        sourceSummary
     });
 }
 

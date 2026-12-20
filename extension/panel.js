@@ -7,6 +7,7 @@ import {capturePage} from './capture.js';
 import {takeMenuRequest} from './menu.js';
 import * as sources from './sources.js';
 import {showInPage, openPdfAt, pdfHash} from './source.js';
+import * as sourceSummary from './source-summary.js';
 
 const $ = id => document.getElementById(id);
 const session = chrome.storage.session;
@@ -26,6 +27,9 @@ let provider = 'gemini';
 let picked = null;        // source attached to the next new question; null = plain question
 let lastCapture = null;
 let lastPdfRequest = null;
+let summarizing = null;   // link whose source summary is being made
+let summaryError = '';
+let shownSummary = '';    // summary text last put in the editor
 
 function status(message, state = 'idle') {
     $('status').textContent = message;
@@ -56,6 +60,7 @@ function controls() {
     $('nearby').disabled = busy || !snapshot;
     $('anchorContinue').disabled = $('showSource').disabled = busy || !chosen();
     $('blockCount').disabled = busy || !snapshot;
+    $('summaryButton').disabled = busy || !snapshot?.blocks.length;
     $('attached').hidden = Boolean(parent) || !picked;
     $('attachedText').textContent = picked?.text.slice(0, 200) || '';
     $('detach').disabled = busy;
@@ -134,6 +139,7 @@ async function load() {
         previousAnchor = null;
         picked = null;
         lastCapture = null;
+        summaryError = '';
         parent = null;
         $('question').value = '';
         $('nearby').checked = false;
@@ -159,10 +165,12 @@ async function load() {
     if (freshCapture) {
         lastCapture = result.request;
         if (anchor) picked = anchor;
+        if (saved) makeSummary(identity);   // runs on its own; asking does not wait for it
     }
     populateAnchors(freshDraft ? anchor.id : selected);
     renderWebsite();
     $('blockCount').textContent = 'Blocks captured: ' + (snapshot?.blocks.length || 0);
+    renderSummary();
     if (supported && result?.readPdf && result.readPdf !== lastPdfRequest && !busy) {   // toolbar icon clicked on a PDF
         lastPdfRequest = result.readPdf;
         render();
@@ -350,7 +358,7 @@ function prepareRequest(openEditor) {
     const blocks = snapshot?.blocks || [];
     const i = blocks.findIndex(b => sameAnchor(b, anchor));
     const nearby = $('nearby').checked && i >= 0 ? [blocks[i - 1], blocks[i + 1]].filter(Boolean) : [];
-    const body = buildPayload({provider, question, anchor, nearby, nodes, parent});
+    const body = buildPayload({provider, question, anchor, nearby, nodes, parent, sourceSummary: snapshot?.summary?.text || ''});
     pending = {
         body, anchor: anchor && {...anchor, pageUrl: pageIdentity(tab.url)},
         base: nodes, baseRevision: revision, parent, key: pageKey, generation
@@ -474,6 +482,8 @@ function renderReview(request) {
 
     optional('Nearby text', 'nearby', [],
         items => items.map(b => b.text).join('\n\n'));
+
+    optional('Source summary', 'source_summary', '', text => text);
 
     optional('Earlier conversation (summary)', 'summary', '', text => text);
 
@@ -634,6 +644,52 @@ async function clearAll() {
     await load();
 }
 
+// Source summary: made after each capture, shown and edited in its own window.
+async function makeSummary(link) {
+    if (summarizing === link) return;
+    summarizing = link;
+    summaryError = '';
+    renderSummary();
+    try {
+        const before = snapshot?.summary?.newer?.hash;
+        const stored = await sourceSummary.refresh(link, provider);
+        if (snapshot?.identity === link) {
+            snapshot.summary = stored;
+            if (stored?.newer && stored.newer.hash !== before) status('The page changed. Open the summary to choose Use new or Keep mine.', 'ready');
+        }
+    } catch (error) {
+        if (snapshot?.identity === link) summaryError = String(error.message || error);
+    } finally {
+        if (summarizing === link) summarizing = null;
+    }
+    renderSummary();
+}
+
+function renderSummary() {
+    const s = snapshot?.summary, making = Boolean(summarizing) && summarizing === snapshot?.identity;
+    $('summaryButton').dataset.state = making ? 'busy' : s?.newer ? 'choice' : '';
+    $('summaryNote').textContent = making ? 'Making the summary…'
+        : summaryError ? 'Summary failed: ' + summaryError
+        : !s ? 'No summary yet. Capture the page to make one, or write your own.'
+        : s.edited ? 'Your edited summary. It goes with every question on this page.'
+        : 'Made by the summary model. Edit it if you like; it goes with every question on this page.';
+    $('summaryNewer').hidden = !s?.newer;
+    $('summaryNewerText').textContent = s?.newer?.text || '';
+    // Never overwrite what the user is typing.
+    if (!$('summaryDialog').open || $('summaryText').value === shownSummary) $('summaryText').value = s?.text || '';
+    shownSummary = s?.text || '';
+}
+
+async function storeSummary(summary) {
+    const link = snapshot?.identity;
+    if (!link) return;
+    await sources.setSummary(link, summary);
+    snapshot.summary = summary;
+    shownSummary = '';
+    $('summaryText').value = '';
+    renderSummary();
+}
+
 // Items of the toolbar icon's right-click menu (menu.js), by id.
 const menuActions = {'clear-page': clearPage, 'clear-all': clearAll};
 
@@ -658,6 +714,12 @@ $('capture').onclick = event => capture(event.shiftKey);
 $('anchor').onchange = () => { updateQuote(); showChosen(); };
 $('showSource').onclick = showChosen;
 $('blockCount').onclick = openAnchorPicker;
+$('summaryButton').onclick = () => { $('summaryText').value = shownSummary = snapshot?.summary?.text || ''; renderSummary(); $('summaryDialog').showModal(); };
+$('summaryClose').onclick = () => $('summaryDialog').close();
+$('summarySave').onclick = () => storeSummary(sourceSummary.edit(snapshot?.summary, $('summaryText').value))
+    .then(() => { $('summaryDialog').close(); status('Summary saved. It goes with every question on this page.', 'ready'); }, report);
+$('summaryUseNew').onclick = () => storeSummary(sourceSummary.choose(snapshot.summary, true)).catch(report);
+$('summaryKeep').onclick = () => storeSummary(sourceSummary.choose(snapshot.summary, false)).catch(report);
 floatOnHover($('attachedText'), () => picked?.text || '');
 $('detach').onclick = () => { picked = null; removeTooltip(); invalidate(); controls(); };
 $('question').oninput = () => { invalidate(); controls(); };

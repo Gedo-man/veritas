@@ -11,7 +11,14 @@ button:disabled { opacity: .5; cursor: default; }
 
 /* Header and workspace navigation */
 header { display: flex; align-items: center; justify-content: space-between; gap: 5px; margin: -12px -6px 0 -12px; }   /* closer to the top corners */
-#blockCount { background: none; border: none; padding: 4px; color: CanvasText; font-size: 11px; margin: 0 auto 0 4px; white-space: nowrap; flex-shrink: 0; }
+#blockCount { background: none; border: none; padding: 4px; color: CanvasText; font-size: 11px; margin: 0 0 0 4px; white-space: nowrap; flex-shrink: 0; }
+/* Summary of the page: an icon; a dot while it is being made (yellow) or waits for a choice (blue). */
+#summaryButton { position: relative; display: inline-flex; flex-shrink: 0; margin: 0 auto 0 0; padding: 3px; border: none; border-radius: 6px; background: transparent; color: CanvasText; opacity: .7; }
+#summaryButton:not(:disabled):hover { opacity: 1; background: #8882; }
+#summaryButton[data-state="busy"]::after, #summaryButton[data-state="choice"]::after { content: ''; position: absolute; top: 1px; right: 1px; width: 6px; height: 6px; border-radius: 50%; background: #eab308; }
+#summaryButton[data-state="choice"]::after { background: #2563eb; }
+#summaryNote { font-size: 12px; opacity: .75; margin: 0 0 6px; }
+#summaryNewerText { max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; border: 1px solid #8886; border-radius: 8px; padding: 8px; }
 #blockCount:disabled { opacity: .7; }
 #blockCount:not(:disabled):hover { text-decoration: underline; }
 /* Just a "C" until hovered; then the same pill grows out of it and darkens. */

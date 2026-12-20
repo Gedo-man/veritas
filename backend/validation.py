@@ -33,12 +33,26 @@ def validate_summary(data):
     return data
 
 
+SOURCE_PART_LIMIT = 60000   # one native message stays well under 256 KB
+
+
+def validate_source_summary(data):
+    """A request to summarize one part of a captured source (or the summaries of its parts)."""
+    exact(data,('message','provider','title','text'))
+    if data['provider'] not in ADAPTERS:
+        raise ValueError('Unknown provider.')
+    bounded(data['title'],300)
+    if not bounded(data['text'],SOURCE_PART_LIMIT).strip():
+        raise ValueError('Source text required.')
+    return data
+
+
 def validate(data):
     exact(data,('provider','context'))
     if not isinstance(data['provider'],str) or data['provider'] not in ADAPTERS:
         raise ValueError('Unknown provider.')
     c=data['context']
-    fields=('question','anchor','nearby','summary','history','memory')
+    fields=('question','anchor','nearby','source_summary','summary','history','memory')
     if isinstance(c,dict) and 'answer_style' in c:
         exact(c,(*fields,'answer_style'))
         if c['answer_style']!='brief': raise ValueError('Invalid answer style.')
@@ -51,7 +65,7 @@ def validate(data):
     for name,limit in [('nearby',2),('history',4)]:
         if not isinstance(c[name],list) or len(c[name])>limit: raise ValueError('Context exceeds limit.')
     for b in c['nearby']: block(b,2000)
-    bounded(c['summary'],4000)
+    bounded(c['source_summary'],4000); bounded(c['summary'],4000)
     for t in c['history']:
         turn(t)
     if c['memory'] != {}:

@@ -87,6 +87,16 @@ branch starts from its parent's. **Advanced** shows the summary before
 sending and lets you leave it out. If the summary call fails, the
 older question is kept as plain text instead.
 
+Each captured page or PDF gets a **source summary**: a short overview
+and key points. The same cheap model makes it once per capture, from
+as much text as fits in one request (a very long source is summarized
+in parts, then merged). It is
+made again only when the captured text changes. Open it with the
+summary icon next to the block count, and edit it if you like. If the
+page changes after you edited it, both versions are shown: choose
+**Use new** or **Keep mine**. It goes with every question on the page,
+and **Advanced** shows it as its own card that you can leave out.
+
 ## Architecture
 
     Chrome extension

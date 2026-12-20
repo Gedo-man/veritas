@@ -49,7 +49,8 @@ export function resolveAnchor(nodes, parent, selectedAnchor) {
     return root.anchor;
 }
 
-export function buildPayload({provider, question, anchor, nearby, nodes, parent}) {
+// sourceSummary: the summary of the whole page or PDF (source-summary.js), '' when there is none.
+export function buildPayload({provider, question, anchor, nearby, nodes, parent, sourceSummary = ''}) {
     const source = resolveAnchor(nodes, parent, anchor);
     return {
         provider,
@@ -57,6 +58,7 @@ export function buildPayload({provider, question, anchor, nearby, nodes, parent}
             question,
             anchor: source ? {kind: source.kind, text: source.text.slice(0, 4000)} : null,
             nearby: nearby.map(b => ({kind: b.kind, text: b.text.slice(0, 2000)})),
+            source_summary: sourceSummary.slice(0, SUMMARY_LIMIT),
             summary: summaryOf(nodes, parent).slice(0, SUMMARY_LIMIT),
             history: lineage(nodes, parent).slice(-HISTORY).map(turnOf),
             // Reserved for V0 protocol compatibility; no learning memory is sent.

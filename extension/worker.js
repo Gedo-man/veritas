@@ -74,7 +74,8 @@ async function quick(msg,sender){const id=sender.tab.id,t=await tabState(sender)
  if(msg.type!=='db-review')throw Error('Unknown action.');
  if(typeof msg.question!=='string'||!msg.question.trim()||msg.question.length>2000||!['mock','gemini'].includes(msg.provider))throw Error('Invalid question or provider.');
  const parent=msg.parent||null;if(parent&&!matches.some(n=>n.id===parent))throw Error('Branch changed. Resume the selection again.');
- const body=prepareQuick({provider:msg.provider,question:msg.question.trim(),anchor,nodes,parent,includeMemory:msg.includeMemory===true});body.context.answer_style='brief';
+ const sourceSummary=(await sources.get(identity))?.summary?.text||'';
+ const body=prepareQuick({provider:msg.provider,question:msg.question.trim(),anchor,nodes,parent,sourceSummary,includeMemory:msg.includeMemory===true});body.context.answer_style='brief';
  const reviewId=crypto.randomUUID();reviews.set(id,{reviewId,at:Date.now(),url,key,base:nodes,baseRevision:data.revision,body,anchor,parent});return {ok:true,reviewId,body};
 }
 chrome.runtime.onMessage.addListener((msg,sender,reply)=>{

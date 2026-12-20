@@ -16,6 +16,11 @@
         </button>
         <button id="capture" title="Capture page or selected text" aria-label="Capture blocks">C<span>apture blocks</span></button>
         <button id="blockCount" title="See captured blocks">Blocks captured: 0</button>
+        <button id="summaryButton" title="Summary of this page" aria-label="Summary" data-state="">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <path d="M5 4h14v16H5z M8 8h8 M8 12h8 M8 16h5"/>
+            </svg>
+        </button>
         <div id="page"></div>
     </header>
 
@@ -85,6 +90,24 @@
         <div class="dialog-actions">
             <button id="anchorCancel">Cancel</button>
             <button id="anchorContinue">Use this block</button>
+        </div>
+    </dialog>
+
+    <dialog id="summaryDialog">
+        <h3>Source summary</h3>
+        <p id="summaryNote" role="status"></p>
+        <textarea id="summaryText" maxlength="4000" rows="12" aria-label="Source summary"></textarea>
+        <div id="summaryNewer" hidden>
+            <label>The page changed. New summary:</label>
+            <p id="summaryNewerText"></p>
+            <div class="dialog-actions">
+                <button id="summaryKeep">Keep mine</button>
+                <button id="summaryUseNew">Use new</button>
+            </div>
+        </div>
+        <div class="dialog-actions">
+            <button id="summaryClose">Close</button>
+            <button id="summarySave">Save</button>
         </div>
     </dialog>
 

@@ -57,7 +57,7 @@ MOCK = r'''
     tabs: {query: async () => [{id: 1, url: 'https://example.org/resnet', title: 'ResNet'}], onActivated: ev(), onUpdated: ev()},
     // The summary model "rewrites" by returning the previous summary it was given, marked.
     runtime: {sendNativeMessage: async (host, body) => body.message === 'summarize-source' ? {summary: 'Rewritten: ' + body.previous}
-      : body.context ? {answer: 'Answer to the new branch. Score $\\exp(\\sum w_n \\log P_n)$ and $$BP = e^{1 - r/c}$$ but $\\frac{1}{$ stays text.', memory: []} : {ok: true}, sendMessage: async () => ({ok: true}), onMessage: ev()},
+      : body.context ? (window.lastContext = body.context, {answer: 'Answer to the new branch. Score $\\exp(\\sum w_n \\log P_n)$ and $$BP = e^{1 - r/c}$$ but $\\frac{1}{$ stays text.', memory: []}) : {ok: true}, sendMessage: async () => ({ok: true}), onMessage: ev()},
     permissions: {request: async () => true}
   };
 })();
@@ -108,8 +108,19 @@ with sync_playwright() as p:
         page.get_by_role('button', name='Advanced').click()
         card = page.locator('.context-card', has_text='Earlier conversation (summary)')
         card.wait_for()
-        card.get_by_text('View content').click()
-        card.get_by_text('one block is one Euler step', exact=False).wait_for()
+        body = card.locator('.card-body')
+        assert 'one block is one Euler step' in body.inner_text()
+        assert body.evaluate('e => e.tagName') == 'DIV'             # read-only
+        # A two-line preview; hovering opens it as far as its text goes.
+        short = body.bounding_box()['height']; card.hover(); page.wait_for_timeout(250)
+        assert short < 50, short          # two short lines: nothing more to open
+        # Long content opens to a scrollable box.
+        qa = page.locator('.context-card', has_text='Previous Q&A'); qa.hover(); page.wait_for_timeout(250)
+        assert qa.locator('.card-body').evaluate('e => e.scrollHeight > e.clientHeight && e.clientHeight > 150')
+        # The question box comes last, after the context.
+        order = page.evaluate("[...document.querySelectorAll('#consent .context-card, #reviewQuestionInput')].map(e => e.id || 'card')")
+        assert order[-1] == 'reviewQuestionInput', order
+        assert 'blur' in page.evaluate("getComputedStyle(document.querySelector('#consent'), '::backdrop').backdropFilter")
         if shots: page.screenshot(path=str(shots / f'advanced-summary-{scheme}.png'))
         page.keyboard.press('Escape')
         # Keyboard: Left goes to parent, Enter opens it.
@@ -152,7 +163,7 @@ with sync_playwright() as p:
         if shots: page.screenshot(path=str(shots / f'summary-{scheme}.png'))
         # Edit first asks: fix the summary, or add to My note.
         dialog.get_by_role('button', name='Edit', exact=True).click()
-        dialog.get_by_text("Edit the summary only if it's inaccurate", exact=False).wait_for()
+        dialog.get_by_text("Auto-generated. Edit only to add what's missing", exact=False).wait_for()
         if shots: page.screenshot(path=str(shots / f'summary-edit-ask-{scheme}.png'))
         dialog.get_by_role('button', name='Edit summary').click()
         dialog.get_by_label('Source summary').press('End')
@@ -176,15 +187,50 @@ with sync_playwright() as p:
         assert dialog.get_by_label('My note on the summary').input_value() == 'Compare with DenseNet.'
         assert dialog.get_by_label('Source summary').input_value().startswith('Rewritten: ResNets')
         dialog.get_by_role('button', name='Close').click()
-        # Advanced shows it as its own card, which can be left out.
+        # Advanced: the summary is read-only; My note is its own card, edited right there.
         page.get_by_role('button', name='Advanced').click()
-        card = page.locator('.context-card', has_text='Source summary')
-        card.get_by_text('View content').click()
-        card.get_by_text('Rewritten: ResNets add skip connections.', exact=False).wait_for()
-        card.get_by_text('My note on the summary:\nCompare with DenseNet.', exact=False).wait_for()
-        if shots: page.screenshot(path=str(shots / f'advanced-source-summary-{scheme}.png'))
-        card.get_by_role('checkbox').uncheck()
-        page.keyboard.press('Escape')
+        card = page.locator('.context-card', has_text='Source context')
+        summary_box = card.get_by_role('textbox', name='Source summary')
+        assert summary_box.input_value().startswith('Rewritten: ResNets add skip connections.')
+        assert summary_box.evaluate('e => e.readOnly')                     # editing starts with Edit
+        mine = page.get_by_role('textbox', name='My note on the summary')
+        assert mine.input_value() == 'Compare with DenseNet.'
+        # Edit on the summary shows the same advice as the Summary window first.
+        card.get_by_role('button', name='Edit').click()
+        card.get_by_text("Auto-generated. Edit only to add what's missing from the page.", exact=False).wait_for()
+        if shots: page.mouse.move(5, 5); page.screenshot(path=str(shots / f'advanced-source-summary-{scheme}.png'))
+        card.get_by_role('button', name='Add to My note').click()
+        assert page.evaluate("document.activeElement.getAttribute('aria-label')") == 'My note on the summary'
+        mine.fill('Compare with DenseNet and VGG.')
+        page.get_by_label('Review question').fill('Note question?')       # leaving the note saves it
+        page.locator('#send').click()
+        page.get_by_text('Answer received', exact=False).wait_for()
+        assert page.evaluate('window.lastContext.source_summary').endswith('Compare with DenseNet and VGG.')
+        page.get_by_role('button', name='Summary').click()
+        assert dialog.get_by_label('My note on the summary').input_value() == 'Compare with DenseNet and VGG.'
+        dialog.get_by_role('button', name='Close').click()
+        # "Edit summary" makes it editable in the card; the edit is sent and saved (then rewritten).
+        page.get_by_role('button', name='Advanced').click()
+        card = page.locator('.context-card', has_text='Source context')
+        card.get_by_role('button', name='Edit').click()
+        card.get_by_role('button', name='Edit summary').click()
+        summary_box = card.get_by_role('textbox', name='Source summary')
+        assert not summary_box.evaluate('e => e.readOnly')
+        summary_box.fill('My fixed summary.')
+        page.locator('#reviewQuestionInput').fill('Edited summary?')
+        page.locator('#send').click()
+        # (The mock store keeps no new answers, so this send ends in a revision error; what was sent is what counts.)
+        page.wait_for_function("window.lastContext?.question === 'Edited summary?'")
+        assert page.evaluate('window.lastContext.source_summary').startswith('My fixed summary.')
+        page.wait_for_function("JSON.parse(sessionStorage.getItem('source')).summary.text.startsWith('Rewritten: My fixed summary.')")
+        # One checkbox leaves out the whole source context.
+        page.locator('#errorWindow button').click()
+        page.get_by_role('button', name='Advanced').click()
+        page.locator('.context-card', has_text='Source context').get_by_role('checkbox').uncheck()
+        page.locator('#reviewQuestionInput').fill('No source context?')
+        page.locator('#send').click()
+        page.wait_for_function("window.lastContext?.question === 'No source context?'")
+        assert page.evaluate('window.lastContext.source_summary') == ''
         assert not errors, errors
         page.close()
     browser.close()

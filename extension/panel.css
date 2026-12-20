@@ -116,9 +116,8 @@ header #page { display: block; margin: 0 0 0 8px; }
 
 /* Anchor selection and advanced request review */
 dialog { width: calc(100% - 48px); max-width: 500px; max-height: 85vh; overflow: auto; padding: 16px; border: 1px solid #8888; border-radius: 12px; background: Canvas; color: CanvasText; }
-dialog::backdrop { background: #0007; }
+dialog::backdrop { background: #0005; backdrop-filter: blur(5px); }
 dialog h3 { margin: 0 0 12px; }
-#anchorPicker::backdrop { background: #0006; backdrop-filter: blur(4px); }
 #showSource, #sourceNote { font-size: 12px; }
 #anchorContainer { position: relative; }
 #quote { display: none; position: absolute; top: 100%; left: 0; right: 0; z-index: 150; padding: 14px; border: 1px solid #8886; border-radius: 10px; background: color-mix(in srgb, Canvas 90%, transparent); backdrop-filter: blur(14px); box-shadow: 0 6px 24px #0003; color: CanvasText; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 300px; overflow-y: auto; }
@@ -130,7 +129,20 @@ dialog h3 { margin: 0 0 12px; }
 .toggle-button:has(input:checked) { background: #2563eb; color: white; border-color: #2563eb; }
 .toggle-button:has(input:disabled) { opacity: .5; cursor: default; }
 .toggle-button:focus-within { outline: 2px solid #2563eb; }
-.context-card { border: 1px solid #8886; border-radius: 8px; padding: 10px; margin: 8px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.context-card p { max-height: 180px; overflow: auto; }
+.context-card { border: 1px solid #8886; border-radius: 8px; padding: 6px 10px; margin: 6px 0; }
+.card-head { display: flex; align-items: center; gap: 6px; }
+.card-head label { display: flex; flex: 1; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; }
+.card-edit { padding: 0 8px; font-size: 11px; line-height: 18px; }
+.card-part { display: flex; align-items: center; justify-content: space-between; margin: 8px 0 0; font-size: 11px; opacity: .65; }
+.card-part + .card-body { margin-top: 2px; }
+.context-card .summary-ask p { font-size: 12px; margin: 6px 0; }
+.context-card .card-body { display: block; width: 100%; box-sizing: border-box; margin: 4px 0 0; padding: 0; border: 0; background: none; color: inherit;
+  font: 12px/1.45 system-ui, sans-serif; opacity: .75; white-space: pre-wrap; overflow-wrap: anywhere; resize: none;
+  field-sizing: content; min-height: 2.9em; max-height: 2.9em; overflow: hidden; transition: max-height .15s; }
+.context-card:hover .card-body, .context-card:focus-within .card-body { max-height: 180px; overflow: auto; opacity: 1; }
+.context-card textarea.card-body { min-height: 2.9em; }
+.context-card textarea.card-body:focus { outline: 1px solid #2563eb88; border-radius: 4px; }
+.context-card[data-off="true"] .card-body { opacity: .35; max-height: 2.9em; overflow: hidden; }
+#reviewQuestionInput { margin-top: 8px; }
 .anchor-preview { margin: 4px 0 12px; font-size: 12px; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }

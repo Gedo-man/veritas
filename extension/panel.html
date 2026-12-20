@@ -86,19 +86,20 @@
     </dialog>
 
     <dialog id="summaryDialog">
-        <h3>Source summary</h3>
+        <h3>Source context</h3>
         <p id="summaryNote" role="status"></p>
+        <div class="card-part"><span>Summary</span></div>
         <textarea id="summaryText" maxlength="4000" rows="10" aria-label="Source summary" readonly></textarea>
         <button id="summaryEdit" class="summary-edit">Edit</button>
         <div id="summaryEditAsk" class="summary-ask" hidden>
-            <p>Edit the summary only if it's inaccurate or missing something from the page. For your own thoughts or context that isn't on the page, use My note (kept word for word).</p>
+            <p id="summaryAdvice"></p>
             <div class="dialog-actions">
                 <button id="summaryToNote">Add to My note</button>
                 <button id="summaryEditYes">Edit summary</button>
             </div>
         </div>
-        <label for="summaryMine">My note on the summary <small>(kept word for word)</small></label>
-        <textarea id="summaryMine" maxlength="1000" rows="3" placeholder="Anything the summary misses or gets wrong…"></textarea>
+        <div class="card-part"><label for="summaryMine">My note <small>(kept word for word)</small></label></div>
+        <textarea id="summaryMine" maxlength="1000" rows="3" aria-label="My note on the summary" placeholder="Your own context for this source…"></textarea>
         <div class="dialog-actions">
             <button id="summaryClose">Close</button>
             <button id="summarySave">Save</button>
@@ -106,9 +107,9 @@
     </dialog>
 
     <dialog id="consent">
-        <h3>Ask question</h3>
-        <textarea id="reviewQuestionInput" maxlength="2000" rows="4" placeholder="Enter your question..." aria-label="Review question"></textarea>
+        <h3>What will be sent</h3>
         <div id="payload"></div>
+        <textarea id="reviewQuestionInput" maxlength="2000" rows="3" placeholder="Enter your question..." aria-label="Review question"></textarea>
         <div class="dialog-actions">
             <button id="cancel">Cancel</button>
             <button id="send">Send</button>

@@ -452,40 +452,92 @@ function renderReview(request) {
         floatOnHover(preview, () => request.body.context.anchor.text);
     }
 
-    // Optional context can be inspected and excluded.
-    function optional(title, field, empty, format) {
-        const original = structuredClone(context[field]);
-        const hasContent = original.length > 0;
-
-        if (!hasContent) return;
-
-        const card = element('div');
-        card.className = 'context-card';
-
-        const label = element('label', null, card);
+    // A context card: checkbox, title and a two-line preview; hover (or focus) opens it to scroll.
+    function card(title, text, onToggle) {
+        const box = element('div');
+        box.className = 'context-card';
+        const head = element('div', null, box);
+        head.className = 'card-head';
+        const label = element('label', null, head);
         const toggle = element('input', null, label);
         toggle.type = 'checkbox';
         toggle.checked = true;
-        toggle.disabled = !toggle.checked;
-
         label.append(' ' + title);
+        const body = element('div', text, box);
+        body.className = 'card-body';
+        body.tabIndex = 0;                                       // keyboard users can open and scroll it
+        toggle.onchange = () => { box.dataset.off = String(!toggle.checked); onToggle(toggle.checked); };
+        return {box, head, body};
+    }
 
-        const details = element('details', null, card);
-        element('summary', 'View content', details);
-        element('p', format(original) || 'No content', details);
-
-        toggle.onchange = () => {
-            context[field] = toggle.checked
-                ? structuredClone(original)
-                : empty;
-            details.hidden = !toggle.checked;
-        };
+    // Read-only context that can be left out.
+    function optional(title, field, empty, format) {
+        const kept = structuredClone(context[field]);
+        if (!kept.length) return;
+        card(title, format(kept), on => { context[field] = on ? structuredClone(kept) : empty; });
     }
 
     optional('Nearby text', 'nearby', [],
         items => items.map(b => b.text).join('\n\n'));
 
-    optional('Source summary', 'source_summary', '', text => text);
+    // Source context: the only context the user edits. Two parts in one card, as in the Summary window:
+    // the summary (auto-generated, so editing starts with the advice) and My note (edited directly).
+    // Both are saved as in the Summary window. Session memory (earlier conversation) stays view-only.
+    const saved = snapshot?.summary;
+    if (context.source_summary && saved?.text) {
+        let use = true, note = saved.note || '', text = saved.text;
+        const compose = () => {
+            context.source_summary = use ? sourceSummary.forPrompt({text, note}) : '';
+        };
+        const sourceCard = card('Source context', null, on => { use = on; compose(); });
+        sourceCard.body.remove();
+        const part = (name, withEdit) => {
+            const head = element('div', null, sourceCard.box);
+            head.className = 'card-part';
+            element('span', name, head);
+            return withEdit ? element('button', 'Edit', head) : null;
+        };
+        const edit = part('Summary', true);
+        edit.className = 'card-edit';
+        const summaryText = element('textarea', null, sourceCard.box);
+        summaryText.className = 'card-body';
+        summaryText.readOnly = true;                             // editing starts with Edit and its advice
+        summaryText.setAttribute('aria-label', 'Source summary');
+        summaryText.value = text;
+        summaryText.oninput = () => { text = summaryText.value; compose(); };
+        summaryText.onchange = () => {                           // saved, then rewritten with the edit as context
+            const link = snapshot?.identity;
+            if (!link || !snapshot.summary) return;
+            snapshot.summary = sourceSummary.edit(snapshot.summary, summaryText.value);
+            sources.setSummary(link, snapshot.summary).then(() => makeSummary(link, true)).catch(report);
+        };
+        const ask = element('div', null, sourceCard.box);
+        ask.className = 'summary-ask';
+        ask.hidden = true;
+        element('p', SUMMARY_ADVICE, ask);
+        const actions = element('div', null, ask);
+        actions.className = 'dialog-actions';
+        const toNote = element('button', 'Add to My note', actions);
+        const editSummary = element('button', 'Edit summary', actions);
+        edit.onclick = () => { ask.hidden = false; edit.hidden = true; };
+
+        part('My note', false);
+        const mine = element('textarea', null, sourceCard.box);
+        mine.className = 'card-body';
+        mine.maxLength = sourceSummary.NOTE_LIMIT;
+        mine.placeholder = 'Your own context for this source (kept word for word)…';
+        mine.setAttribute('aria-label', 'My note on the summary');
+        mine.value = note;
+        mine.oninput = () => { note = mine.value; compose(); };
+        mine.onchange = () => {                                  // saved like the Summary window's note
+            const link = snapshot?.identity;
+            if (!link || !snapshot.summary) return;
+            snapshot.summary = sourceSummary.withNote(snapshot.summary, mine.value);
+            sources.setSummary(link, snapshot.summary).then(() => status('Note saved.', 'ready'), report);
+        };
+        toNote.onclick = () => { ask.hidden = true; edit.hidden = false; mine.focus(); };
+        editSummary.onclick = () => { ask.hidden = true; summaryText.readOnly = false; summaryText.focus(); };
+    }
 
     optional('Earlier conversation (summary)', 'summary', '', text => text);
 
@@ -683,6 +735,9 @@ function renderSummary() {
 }
 
 // Save the note word for word. If the summary text was edited too, the model rewrites it with the edit as context.
+// Shown before editing the auto-generated summary, here and in Advanced.
+const SUMMARY_ADVICE = "Auto-generated. Edit only to add what's missing from the page. For your own context, use My note below.";
+
 async function saveSummary() {
     const link = snapshot?.identity;
     if (!link) return;
@@ -728,6 +783,7 @@ $('summaryButton').onclick = () => {
     renderSummary();
     $('summaryDialog').showModal();
 };
+$('summaryAdvice').textContent = SUMMARY_ADVICE;
 // Edit first asks which is meant: fixing the summary, or adding the user's own thoughts to My note.
 $('summaryEdit').onclick = () => { $('summaryEditAsk').hidden = false; $('summaryEdit').hidden = true; };
 $('summaryEditYes').onclick = () => { $('summaryEditAsk').hidden = true; $('summaryText').readOnly = false; $('summaryText').focus(); };

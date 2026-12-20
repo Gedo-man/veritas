@@ -313,7 +313,7 @@ function render() {
         question.textContent = n.question;
         bubble.append(question);
         const answer = document.createElement('div');
-        answer.textContent = n.answer;
+        globalThis.veritasMath.renderMath(answer, n.answer);   // math.js: LaTeX drawn as equations
         article.append(bubble, answer);
         thread.append(article);
     }

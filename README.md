@@ -159,6 +159,7 @@ Bundled unchanged in `extension/vendor/`:
 | Library | License | Author | License file |
 |---------|---------|--------|--------------|
 | [pdf.js](https://github.com/mozilla/pdf.js) | Apache-2.0 | Mozilla | `extension/vendor/pdfjs-LICENSE.txt` |
+| [KaTeX](https://github.com/KaTeX/KaTeX) 0.19.1 | MIT | Khan Academy and contributors | `extension/vendor/katex-LICENSE.txt` |
 
 ## Release
 

@@ -5,7 +5,9 @@ import sys
 from playwright.sync_api import sync_playwright
 shots=Path(sys.argv[1]) if len(sys.argv)>1 else None
 
-source=(Path(__file__).resolve().parents[1]/'extension/selection-ui.js').read_text()
+ext=Path(__file__).resolve().parents[1]/'extension'
+source=(ext/'selection-ui.js').read_text()
+math=[(ext/'vendor/katex.min.js').read_text(),(ext/'math.js').read_text()]   # injected before selection-ui.js, as worker.js does
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH','/usr/bin/chromium'),args=['--no-sandbox'])
     page=browser.new_page(viewport={'width':1000,'height':750})
@@ -24,6 +26,7 @@ with sync_playwright() as p:
         return {ok:false,error:'Unknown test action'};
       }}};
     }''')
+    for script in math: page.add_script_tag(content=script)
     page.evaluate(source)
     def select(selector):
         page.evaluate('''selector=>{const r=document.createRange();r.selectNodeContents(document.querySelector(selector));getSelection().removeAllRanges();getSelection().addRange(r);}''',selector)
@@ -57,6 +60,13 @@ with sync_playwright() as p:
     page.mouse.move(before['x']+60,before['y']+18);page.mouse.down();page.mouse.move(before['x']+260,before['y']+118,steps=5);page.mouse.up()
     after=pop.bounding_box();assert abs(after['x']-before['x']-200)<3 and abs(after['y']-before['y']-100)<3,(before,after)
     if shots: page.screenshot(path=str(shots/'popup-dragged.png'))
+    # Math in an answer is drawn as an equation (MathML); a broken formula stays as its text.
+    # This test page has no doctype (quirks mode), like some real pages.
+    page.mouse.move(900,650);page.mouse.move(before['x']+260,before['y']+118)
+    box.fill('Is $$\\frac{a}{b}$$ with $x^2$ or $\\frac{1}{$ ok?');box.press('Control+Enter');page.get_by_text('Check what will be sent, then confirm.').wait_for();box.press('Control+Enter')
+    pop.locator('.math-display math').wait_for();assert pop.locator('.math-inline math').count()>=1
+    assert pop.get_by_text('$\\frac{1}{$',exact=False).count()>=1
+    if shots: page.screenshot(path=str(shots/'popup-math.png'))
     page.get_by_role('button',name='Close',exact=True).click()
     browser.close()
 print('DOM popup: review, answer display, follow-up, hover restoration without confirm, branch switching, handoff, exclusions and Escape passed (messaging stub).')

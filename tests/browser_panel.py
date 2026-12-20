@@ -57,7 +57,7 @@ MOCK = r'''
     tabs: {query: async () => [{id: 1, url: 'https://example.org/resnet', title: 'ResNet'}], onActivated: ev(), onUpdated: ev()},
     // The summary model "rewrites" by returning the previous summary it was given, marked.
     runtime: {sendNativeMessage: async (host, body) => body.message === 'summarize-source' ? {summary: 'Rewritten: ' + body.previous}
-      : body.context ? {answer: 'Answer to the new branch.', memory: []} : {ok: true}, sendMessage: async () => ({ok: true}), onMessage: ev()},
+      : body.context ? {answer: 'Answer to the new branch. Score $\\exp(\\sum w_n \\log P_n)$ and $$BP = e^{1 - r/c}$$ but $\\frac{1}{$ stays text.', memory: []} : {ok: true}, sendMessage: async () => ({ok: true}), onMessage: ev()},
     permissions: {request: async () => true}
   };
 })();
@@ -136,6 +136,11 @@ with sync_playwright() as p:
         assert page.locator('[aria-selected="true"]').get_attribute('aria-label') == 'A new branch question'
         assert 0 <= top('A new branch question') < box() - 30, (top('A new branch question'), box())
         if shots: page.screenshot(path=str(shots / f'new-branch-{scheme}.png'))
+        # LaTeX in the answer is drawn; a broken formula stays as text.
+        last = page.locator('#thread article').last
+        assert last.locator('.math-inline math').count() == 1 and last.locator('.math-display math').count() == 1
+        assert '$\\frac{1}{$' in last.inner_text()
+        if shots: last.scroll_into_view_if_needed(); page.screenshot(path=str(shots / f'math-{scheme}.png'))
         # Home returns to the whole map, with its header.
         page.get_by_role('button', name='Main menu').click()
         assert page.locator('[aria-selected="true"]').count() == 0

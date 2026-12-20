@@ -36,7 +36,7 @@ async function capture(id,{draft,activate=false,incognito=false,resume,fullChat=
  // Only the text goes to the source; the tab's session entry keeps a small status.
  const saved=await sources.save(identity,{title:s.title,complete:s.complete??!s.truncated,blocks:s.blocks});
  await session.set({[key]:{request,identity,anchor:s.anchor||null,note:sources.describe(saved),...(saved.warning||s.note?{warning:saved.warning||s.note}:{}),...(draft!==undefined?{draft,resume}:{})}});
- if(activate)await chrome.scripting.executeScript({target:{tabId:id},files:['selection-ui.js']});return {ok:true};
+ if(activate)await chrome.scripting.executeScript({target:{tabId:id},files:['vendor/katex.min.js','math.js','selection-ui.js']});return {ok:true};
  }catch(e){const latest=(await session.get(key))[key]?.request;if(latest&&latest!==request)return {ok:false,superseded:true};   // a newer capture took over
   if(latest)await session.set({[key]:{request,error:String(e.message||e)}});return {ok:false,error:String(e.message||e)};
  }finally{if(readingChat.get(id)===request)readingChat.delete(id);}

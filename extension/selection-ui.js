@@ -113,6 +113,7 @@ textarea{font:inherit;width:100%;min-height:64px;max-height:200px;resize:vertica
     composer.className = 'composer';
     composer.append(settingsRow, input, preview, foot);
     pop.append(head, body, composer);
+    style.textContent += '.math-display{display:block;margin:6px 0;overflow-x:auto}';   // math.js
     shadow.append(style, bar, pop);
     document.documentElement.append(host);
     let range = null, anchorRect = null, timer = null, parent = null, reviewId = null, epoch = 0, busy = false, records = [], expectedText = '', hoverTimer = null, hovered = null, suppressed = null;
@@ -150,7 +151,7 @@ textarea{font:inherit;width:100%;min-height:64px;max-height:200px;resize:vertica
         q.textContent = n.question;
         const a = document.createElement('div');
         a.className = 'a';
-        a.textContent = n.answer;
+        if (globalThis.veritasMath) globalThis.veritasMath.renderMath(a, n.answer); else a.textContent = n.answer;   // math.js
         threadView.append(q, a);
     } body.scrollTop = body.scrollHeight; }
     function options(r) { branch.replaceChildren(); const root = document.createElement('option'); root.value = ''; root.textContent = 'New question on this text'; branch.append(root); for (const n of r.options || []) {

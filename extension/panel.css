@@ -51,6 +51,8 @@ header #page { display: block; margin: 0 0 0 8px; }
 .conversation-entry:hover { background: #8882; }
 #thread article { margin: 20px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 #thread article > div:last-child { padding: 10px 0; line-height: 1.6; }
+.math-display { display: block; margin: 8px 0; overflow-x: auto; white-space: normal; }
+.math math { font-size: 1.1em; }
 .user-question { width: fit-content; max-width: 90%; margin-left: auto; padding: 10px 14px; border-radius: 14px; background: #8882; overflow-wrap: anywhere; }
 .user-question strong { font-weight: 400; }
 .question-reference { border-left: 3px solid #8888; padding-left: 9px; margin-bottom: 8px; font-size: 11px; opacity: .7; cursor: pointer; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

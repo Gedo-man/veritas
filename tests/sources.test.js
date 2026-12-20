@@ -87,14 +87,12 @@ test('each chat address has its own source; a chat without one is kept only for 
     await sources.removeAll();
 });
 
-test('"don\'t save" mode keeps only the latest source, in the session', async () => {
+test('"don\'t save" mode still saves the source context (only the Q&A stays unsaved)', async () => {
     await session.set({dbUnsavedSession: true});
     await sources.save('https://study.example/1', {complete: true, blocks: [{text: 'one'}]});
     await sources.save('https://study.example/2', {complete: true, blocks: [{text: 'two'}]});
-    assert.deepEqual(keys(local), []);
-    assert.equal(keys(session).length, 1);
-    assert.equal(await sources.get('https://study.example/1'), null);
-    assert.equal((await sources.get('https://study.example/2')).blocks[0].text, 'two');
+    assert.equal(keys(local).length, 2);
+    assert.equal((await sources.get('https://study.example/1')).blocks[0].text, 'one');
     await session.set({dbUnsavedSession: false});
     await sources.removeAll();
 });

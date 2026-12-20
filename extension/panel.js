@@ -391,6 +391,26 @@ function prepareRequest(openEditor) {
     return true;
 }
 
+// Questions go to the model with the source context: capture and summarize the page first if needed.
+// If that fails, the question goes without it.
+let reading = false;
+async function withSource(openEditor) {
+    if (busy || reading || !pageKey) return false;
+    reading = true;
+    try {
+        if (!snapshot?.blocks?.length && /^https?:/.test(tab?.url || '')) await capture();
+        const link = snapshot?.identity;
+        if (link && snapshot.blocks?.length && !snapshot.summary?.text) {
+            status('Reading page…', 'busy');
+            await makeSummary(link);
+            status(snapshot?.summary?.text ? 'Ready.' : 'Sent without source context' + (summaryError ? ': ' + summaryError : '.'), 'ready');
+        }
+    } finally {
+        reading = false;
+    }
+    return prepareRequest(openEditor);
+}
+
 async function submit() {
     if (!pending || busy || !pending.body.context.question.trim()) return;
     const request = pending;
@@ -719,8 +739,13 @@ async function clearAll() {
 
 // Source summary: made after each capture, and rewritten (with the old one as context)
 // when the page text changes or the user saves an edit. Shown and edited in its own window.
-async function makeSummary(link, rewrite = false) {
-    if (summarizing === link) return;
+// One run per page at a time; a second call waits for the running one.
+let summaryRun = null;
+function makeSummary(link, rewrite = false) {
+    if (summarizing === link) return summaryRun;
+    return summaryRun = summarize(link, rewrite);
+}
+async function summarize(link, rewrite) {
     summarizing = link;
     summaryError = '';
     renderSummary();
@@ -812,8 +837,8 @@ $('summarySave').onclick = () => saveSummary().catch(report);
 floatOnHover($('attachedText'), () => picked?.text || '');
 $('detach').onclick = () => { picked = null; removeTooltip(); invalidate(); controls(); };
 $('question').oninput = () => { invalidate(); controls(); };
-$('review').onclick = () => prepareRequest(true);
-$('askDirect').onclick = () => { if (prepareRequest(false)) submit(); };
+$('review').onclick = () => withSource(true).catch(report);
+$('askDirect').onclick = () => withSource(false).then(ok => ok && submit()).catch(report);
 $('anchorCancel').onclick = () => $('anchorPicker').close();
 $('anchorContinue').onclick = () => {
     picked = chosen();

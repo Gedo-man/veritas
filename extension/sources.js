@@ -2,8 +2,9 @@
  * Sources: the one place captured text lives. Nothing else reads or writes it.
  *
  * Key: 'source:' + SHA-256 of the page identity, in chrome.storage.local.
- * In "don't save" mode (dbUnsavedSession), and for a chat without its own address,
- * the source goes to chrome.storage.session instead, and only the latest one is kept there.
+ * Saved in both modes: "don't save" (dbUnsavedSession) keeps only the Q&A out of storage, and the source
+ * context stays for later questions. Only a chat without its own address goes to chrome.storage.session,
+ * where just the latest one is kept.
  *
  * Record: {link, title, capturedAt, complete, blocks: [{id, text, order, role?, kind?, selector?, page?, heading?}], summary?}
  * A new read is merged into the saved source by reconcile(). `summary` is kept as it is (see source-summary.js).
@@ -79,8 +80,7 @@ export function reconcile(old, read) {
 /** Short words for the panel: "Captured: 12 new, 3 removed", or the warning. */
 export const describe = ({added, removed, warning}) => warning || `Captured: ${added} new, ${removed} removed`;
 
-const temporary = async link =>
-    (isChatSite(link) && !hasChatId(link)) || Boolean((await session.get('dbUnsavedSession')).dbUnsavedSession);
+const temporary = async link => isChatSite(link) && !hasChatId(link);
 
 /** The source of a page, or null. */
 export async function get(link) {

@@ -273,11 +273,12 @@ textarea{font:inherit;flex:1;width:100%;min-height:38px;max-height:160px;resize:
         return;
     } const e = epoch; setBusy(true); let ready = false; try {
         restore();
+        hint.textContent = 'Reading page…';                    // the first question waits for the source summary
         const r = await rpc('db-review', { question: input.value, provider: provider.value, parent, expectedText });
         if (e !== epoch)
             return;
         reviewId = r.reviewId;
-        hint.textContent = '';
+        hint.textContent = r.sourceNote || '';
         ready = true;
         if (show) {
             renderReview(r.body);

@@ -48,7 +48,10 @@ MOCK = r'''
         if (area === 'local' && String(key).startsWith('qa:') && !key.includes('unsaved')) o[key] = tree;
         if (area === 'local' && String(key).startsWith('source:')) o[key] = JSON.parse(sessionStorage.getItem('source') || 'null') || source;
       } return o; },
-    set: async x => { for (const [k, v] of Object.entries(x)) if (area === 'local' && k.startsWith('source:')) sessionStorage.setItem('source', JSON.stringify(v)); },
+    set: async x => { for (const [k, v] of Object.entries(x)) {
+      if (area === 'local' && k.startsWith('source:')) sessionStorage.setItem('source', JSON.stringify(v));
+      if (area === 'local' && k.startsWith('qa:') && window.keepQa) Object.assign(tree, v);   // only for the delete test
+    } },
     remove: async () => {}
   });
   const ev = () => ({addListener() {}});
@@ -231,6 +234,52 @@ with sync_playwright() as p:
         page.locator('#send').click()
         page.wait_for_function("window.lastContext?.question === 'No source context?'")
         assert page.evaluate('window.lastContext.source_summary') == ''
+        # Delete, from the map: the row asks first.
+        # (Reload first: the mock store kept none of the answers above, so it starts again from the fixture.)
+        page.reload(); page.locator('.graph-row').first.wait_for()
+        page.evaluate('window.keepQa = true')
+        if page.get_by_role('button', name='Main menu').is_visible(): page.get_by_role('button', name='Main menu').click()
+        folded = page.locator('.graph-toggle[data-folded="true"]')
+        while folded.count(): folded.first.click()
+        rows = page.locator('.graph-row')
+        total = rows.count()
+        # A question with no follow-ups.
+        row = page.locator('.graph-row', has_text='Is it the same at inference time?')
+        row.hover(); row.get_by_role('button', name='Delete').click()
+        confirm = page.locator('.graph-confirm')
+        assert confirm.locator('span').inner_text() == 'Delete this question?'
+        assert confirm.get_by_role('button').all_inner_texts() == ['Delete', 'Cancel'], confirm.get_by_role('button').all_inner_texts()
+        if shots: page.screenshot(path=str(shots / f'delete-confirm-{scheme}.png'))
+        confirm.get_by_role('button', name='Cancel').click()
+        assert rows.count() == total and page.locator('.graph-confirm').count() == 0
+        row.hover(); row.get_by_role('button', name='Delete').click()
+        page.keyboard.press('Escape')                                  # Esc backs out too
+        assert page.locator('.graph-confirm').count() == 0
+        row.hover(); row.get_by_role('button', name='Delete').click()
+        page.locator('.graph-confirm').get_by_role('button', name='Delete').click()
+        page.locator('#status').get_by_text('Deleted.').wait_for()
+        assert rows.count() == total - 1
+        # A question in the middle goes with the follow-ups built on it, and says how many.
+        mid = page.locator('.graph-row', has_text='What is the gradient through the skip path?')
+        mid.hover(); mid.get_by_role('button', name='Delete').click()
+        assert page.locator('.graph-confirm span').inner_text() == 'Delete this and its 2 follow-ups?'
+        page.locator('.graph-confirm').get_by_role('button', name='Delete').click()
+        page.wait_for_function(f"document.querySelectorAll('.graph-row').length === {total - 4}")
+        assert page.locator('.graph-row', has_text='Does this hold with layer norm before the block?').count() == 0
+        assert page.locator('.graph-row', has_text='What about vanishing gradients at depth 1000?').count() == 0
+        # A first question: the whole conversation.
+        root = page.locator('.graph-row', has_text='Who introduced ResNets?')
+        root.hover(); root.get_by_role('button', name='Delete').click()
+        assert page.locator('.graph-confirm span').inner_text() == 'Delete this conversation and its 2 follow-ups?'
+        if shots: page.screenshot(path=str(shots / f'delete-root-{scheme}.png'))
+        page.locator('.graph-confirm').get_by_role('button', name='Delete').click()
+        page.wait_for_function(f"document.querySelectorAll('.graph-row').length === {total - 7}")
+        assert page.locator('.graph-row', has_text='Which year and venue?').count() == 0
+        # Temporary conversation: incognito icon, very light when off, bright when on.
+        toggle = page.locator('#sessionToggle')
+        assert page.get_by_label('Temporary conversation').count() == 1
+        if not page.locator('#unsaved').is_disabled():
+            assert toggle.evaluate('e => getComputedStyle(e).opacity') == '0.3'
         assert not errors, errors
         page.close()
     browser.close()

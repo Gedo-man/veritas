@@ -11,7 +11,7 @@
  * Never imported directly by content scripts.
  */
 
-import { buildPayload, lineage, newNode, resolveAnchor, droppedTurn, summaryOf, fallbackSummary, SUMMARY_LIMIT } from './model.js';
+import { buildPayload, lineage, newNode, resolveAnchor, droppedTurn, summaryOf, fallbackSummary, SUMMARY_LIMIT, removeNodes } from './model.js';
 import { routePage } from './router.js';
 
 const session = chrome.storage.session;
@@ -311,6 +311,23 @@ export async function appendAnswer({
 }
 
 // Compare JSON objects independently of property ordering.
+/**
+ * Delete question `id` and its follow-ups (see model.removeNodes), stored the same way as appendAnswer.
+ * Fails if the conversation changed since it was read (baseRevision).
+ */
+export async function removeFromTree({key, baseRevision, id}) {
+    return navigator.locks.request('veritas-storage', async () => {
+        const {data} = await readTree(key);
+        if (data.revision !== baseRevision) throw Error('Conversation changed. Try again.');
+        if (!data.nodes[id]) throw Error('Already deleted.');
+        const nodes = removeNodes(data.nodes, id);
+        const next = {nodes, parent: nodes[data.parent] ? data.parent : null, revision: crypto.randomUUID()};
+        if (key !== FREE_KEY && !key.startsWith('qa:unsaved:')) await local.set({[key]: next});
+        await session.set({[key]: next});
+        return next;
+    });
+}
+
 export function canonicalJSON(value) {
     return JSON.stringify(value, (_, v) => {
         if (v && typeof v === 'object' && !Array.isArray(v)) {

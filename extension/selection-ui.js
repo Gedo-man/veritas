@@ -19,7 +19,7 @@ button:disabled{opacity:.5;cursor:wait}
 .popup{width:380px;min-width:280px;min-height:180px;max-height:calc(100vh - 16px);display:flex;flex-direction:column;overflow:hidden;resize:both;padding:0}
 .head{display:flex;align-items:center;gap:4px;padding:6px 6px 6px 12px;cursor:grab;user-select:none;touch-action:none}
 .head:active{cursor:grabbing} .title{font-weight:650;display:flex;align-items:center;gap:7px} .title svg{width:18px;height:18px;flex-shrink:0} .head .spacer{flex:1}
-.clock{display:inline-flex;padding:3px;color:var(--muted)} .clock[aria-pressed="true"]{color:var(--accent-fg);background:var(--accent)}
+.clock{display:inline-flex;padding:3px;color:var(--fg);opacity:.3} .clock[aria-pressed="true"]{opacity:1;color:var(--accent-fg);background:var(--accent)}
 .head select{font:inherit;font-size:11px;padding:2px 4px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--muted)}
 .body{flex:1;min-height:0;overflow:auto;padding:4px 12px 8px;display:flex;flex-direction:column;gap:8px}
 .quote{margin:0;font-size:12px;color:var(--muted);border-left:2px solid var(--accent);padding:1px 0 1px 8px;white-space:pre-wrap;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;cursor:pointer}
@@ -132,13 +132,14 @@ textarea{font:inherit;flex:1;width:100%;min-height:38px;max-height:160px;resize:
     composer.className = 'composer';
     composer.append(input, openPanel, go);
     head.insertBefore(provider, headSpacer);
-    // Don't save: the side panel's clock toggle, shared (one setting for the browser session).
+    // Temporary conversation (not saved): the side panel's toggle, shared (one setting for the browser session).
     const clock = btn('', 'ghost clock');
-    clock.title = 'Unsaved session: questions are not saved';
-    clock.setAttribute('aria-label', 'Unsaved session');
+    clock.title = 'Temporary conversation (not saved)';
+    clock.setAttribute('aria-label', 'Temporary conversation');
     clock.setAttribute('aria-pressed', 'false');
     const face = svg('svg', {width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'aria-hidden': 'true'});
-    face.append(svg('circle', {cx: 12, cy: 12, r: 9}), svg('path', {d: 'M12 7v5l3 2'}));
+    face.setAttribute('stroke-linejoin', 'round');
+    face.append(svg('path', {d: 'M3 11h18M6 11l2-6h8l2 6'}), svg('circle', {cx: 7.5, cy: 16, r: 2.5}), svg('circle', {cx: 16.5, cy: 16, r: 2.5}), svg('path', {d: 'M10 16h4'}));
     clock.append(face);
     head.insertBefore(clock, headSpacer);
     const showUnsaved = on => clock.setAttribute('aria-pressed', String(on));
@@ -427,7 +428,7 @@ textarea{font:inherit;flex:1;width:100%;min-height:38px;max-height:160px;resize:
     close.addEventListener('click', hide);
     openPanel.addEventListener('click', () => handoff(input.value.trim()));
     head.addEventListener('pointerdown', e => {
-        if (e.button !== 0 || e.target.closest('button'))
+        if (e.button !== 0 || e.target.closest('button, select'))   // the model menu must still open
             return;
         e.preventDefault();
         const start = pop.getBoundingClientRect(), dx = e.clientX - start.left, dy = e.clientY - start.top;

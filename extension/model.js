@@ -20,6 +20,21 @@ export function newNode(parent, question, answer, anchor, memory, provider, summ
     };
 }
 
+/**
+ * Remove question `id` and every follow-up under it: those answers were built on it (its text is in
+ * their history and memory), so they go too. On a root this is the whole conversation and its anchor.
+ * Returns new nodes; the input is unchanged.
+ */
+export function removeNodes(nodes, id) {
+    const out = {...nodes};
+    const kids = p => Object.values(nodes).filter(c => c.parent === p);
+    for (const stack = nodes[id] ? [id] : []; stack.length;) { const x = stack.pop(); delete out[x]; stack.push(...kids(x).map(c => c.id)); }
+    return out;
+}
+
+/** How many questions sit under `id`. */
+export const followUps = (nodes, id) => Object.values(nodes).filter(n => n.parent === id).reduce((sum, c) => sum + 1 + followUps(nodes, c.id), 0);
+
 // Conversation state has two layers: the last HISTORY turns as raw text, and
 // `summary`, a running summary of every older turn. Each node stores the summary
 // for the conversation that ends at it, so a branch starts from its parent's state.

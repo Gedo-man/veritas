@@ -61,12 +61,13 @@ for scheme in ['light','dark']:
     # Colors: black, white and red only.
     red=pop.get_by_role('button',name='Send question').evaluate('e=>getComputedStyle(e).backgroundColor')
     assert red=='rgb(37, 99, 235)',red                                # the one blue, light and dark
-    # Unsaved session: the clock next to the model, the same setting as the side panel's.
-    clock=pop.get_by_role('button',name='Unsaved session')
+    # Temporary conversation: the incognito toggle next to the model, the same setting as the side panel's.
+    clock=pop.get_by_role('button',name='Temporary conversation')
+    assert clock.evaluate('e=>getComputedStyle(e).opacity')=='0.3'          # very light when off
     assert clock.get_attribute('aria-pressed')=='false'
     resumes=page.evaluate("calls.filter(x=>x==='db-resume').length")
     clock.click();page.wait_for_function("window.unsaved===true")
-    assert clock.get_attribute('aria-pressed')=='true'
+    assert clock.get_attribute('aria-pressed')=='true' and clock.evaluate('e=>getComputedStyle(e).opacity')=='1'   # bright when on
     page.wait_for_function(f"calls.filter(x=>x==='db-resume').length>{resumes}")   # reloads that mode's conversation
     clock.click();page.wait_for_function("window.unsaved===false")
     page.get_by_text('Mock answer: How?',exact=True).wait_for()

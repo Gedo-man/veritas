@@ -43,12 +43,13 @@ header #page { display: block; margin: 0 0 0 8px; }
 .website-button img { width: 16px; height: 16px; object-fit: contain; }
 .home-button { display: inline-flex; align-items: center; justify-content: center; background: transparent; border: none; border-radius: 6px; color: var(--fg); opacity: .65; padding: 4px; margin: 0; }
 .home-button:hover { background: #8882; opacity: 1; }
-#sessionToggle { position: relative; display: inline-flex; align-items: center; justify-content: center; padding: 5px; margin: 0; border-radius: 6px; color: #888; cursor: pointer; background: transparent; }
+#sessionToggle { position: relative; display: inline-flex; align-items: center; justify-content: center; padding: 5px; margin: 0; border-radius: 6px; color: var(--fg); opacity: .3; cursor: pointer; background: transparent; }
 #sessionToggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 #sessionToggle:hover { background: #8882; }
-#sessionToggle:has(input:checked) { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+/* Temporary conversation: very light when off, bright when on. */
+#sessionToggle:has(input:checked) { opacity: 1; color: var(--accent-fg); background: var(--accent); }
 #sessionToggle:focus-within { outline: 2px solid currentColor; }
-#sessionToggle:has(input:disabled) { opacity: .4; cursor: default; }
+#sessionToggle:has(input:disabled) { opacity: .15; cursor: default; }
 
 /* Conversation library and messages */
 #conversationList { display: flex; flex-direction: column; gap: 2px; margin: 10px 0; max-height: 55vh; overflow-y: auto; }
@@ -71,6 +72,15 @@ header #page { display: block; margin: 0 0 0 8px; }
 #graphPanel[data-mode="thread"] > summary { display: none; }   /* the count and fold header belong to home */
 #graphPanel[data-mode="thread"] { padding-top: 0; }
 /* Fold control as words, not symbols: "+N" on a folded question, "hide" on hover of an open one. */
+.graph-delete { display: none; flex-shrink: 0; margin: 0 0 0 4px; padding: 2px 4px; border: none; border-radius: 6px; background: transparent; color: var(--fg); opacity: .5; line-height: 0; }
+.graph-delete svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.graph-row:hover .graph-delete, .graph-row:focus-visible .graph-delete { display: inline-block; }
+.graph-delete:hover { opacity: 1; background: #8883; }
+.graph-row[data-deleting="true"] { background: color-mix(in srgb, var(--bg) 88%, var(--accent)); }
+.graph-confirm { position: absolute; left: 0; right: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; box-sizing: border-box; padding: 6px 10px; border: 1px solid #8886; border-radius: 8px; background: var(--bg); box-shadow: 0 4px 12px #0002; font-size: 12px; }
+.graph-confirm span { flex: 1 1 140px; }
+.graph-choice { flex-shrink: 0; margin: 0; padding: 1px 8px; border: none; border-radius: 9px; background: #8883; color: var(--fg); font-size: 11px; line-height: 16px; }
+.graph-choice.danger { background: var(--accent); color: var(--accent-fg); }
 .graph-toggle { flex-shrink: 0; margin: 0; padding: 1px 7px; border: none; border-radius: 9px; background: #8883; color: var(--fg); font-size: 10px; line-height: 16px; }
 .graph-toggle:hover { background: #8885; }
 .graph-toggle[data-folded="false"] { display: none; background: transparent; opacity: .6; }

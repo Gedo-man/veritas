@@ -1,5 +1,5 @@
 /** Side-panel controller. The selected node identifies the active branch. */
-import {requestAnswer, nextSummary, FREE_KEY, tabKey, pageIdentity, samePdf, sameAnchor, appendAnswer, readTree} from './conversation.js';
+import {requestAnswer, nextSummary, FREE_KEY, tabKey, pageIdentity, samePdf, sameAnchor, appendAnswer, readTree, removeFromTree} from './conversation.js';
 import {lineage, buildPayload, resolveAnchor} from './model.js';
 import {renderGraph, hidePreview} from './graph-view.js';
 import {routePage} from './router.js';
@@ -142,6 +142,7 @@ async function load() {
         lastCapture = null;
         summaryError = '';
         parent = null;
+        confirmDelete = null;
         $('question').value = '';
         $('nearby').checked = false;
     }
@@ -210,6 +211,22 @@ function defaultCollapse() {
         : []);
 }
 
+// Delete a question with its follow-ups; on a root, the whole conversation and its anchor.
+let confirmDelete = null;
+async function removeQuestion(id) {
+    if (busy || !pageKey) return;
+    const before = nodes;
+    const next = await removeFromTree({key: pageKey, baseRevision: revision, id});
+    nodes = next.nodes;
+    revision = next.revision;
+    confirmDelete = null;
+    // If the open question was deleted, open the nearest question left above it.
+    while (parent && !nodes[parent]) parent = before[parent]?.parent || null;
+    invalidate();
+    render();
+    status('Deleted.', 'ready');
+}
+
 function openNode(id) {
     parent = id;
     previousAnchor = null;
@@ -241,7 +258,9 @@ function renderMap() {
     $('graphTitle').textContent = `${label} · ${roots} thread${roots === 1 ? '' : 's'}, ${count} question${count === 1 ? '' : 's'}`;
     $('question').placeholder = active ? 'Ask a follow-up (branches from the selected question)…' : 'Start a new conversation…';
     renderGraph($('tree'), {
-        nodes, parent, busy, collapsed,
+        nodes, parent, busy, collapsed, confirmId: confirmDelete,
+        onDelete: id => { confirmDelete = id; renderMap(); if (!id) $('tree').querySelector('[tabindex="0"]')?.focus(); },
+        onConfirm: id => removeQuestion(id).catch(report),
         onOpen: openNode, onToggle: toggleNode, focusId: graphFocus
     });
     if (active && $('graphPanel').open !== false) {

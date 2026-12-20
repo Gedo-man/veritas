@@ -7,7 +7,7 @@
  * Enter opens, Home/End jump. Hover or focus shows a preview card (with the time).
  * A folded question shows "+N" (click to unfold); an open one with follow-ups shows "hide" on hover.
  */
-import {laneLayout, lineage} from './model.js';
+import {laneLayout, lineage, followUps} from './model.js';
 
 const ROW = 32;           // px per row
 const LANE_MAX = 12;      // px between lanes (shrinks when many lanes)
@@ -58,11 +58,12 @@ function showPreview(row, node, info) {
 
 /**
  * Render the map into `container`.
- * opts: {nodes, parent, busy, collapsed:Set, onOpen(id), onToggle(id), focusId}
+ * opts: {nodes, parent, busy, collapsed:Set, onOpen(id), onToggle(id), focusId,
+ *        confirmId (row asking to delete), onDelete(id | null), onConfirm(id)}
  * Returns the number of visible rows.
  */
 export function renderGraph(container, opts) {
-    const {nodes, parent, busy, collapsed, onOpen, onToggle, focusId} = opts;
+    const {nodes, parent, busy, collapsed, onOpen, onToggle, focusId, confirmId = null, onDelete = () => {}, onConfirm = () => {}} = opts;
     hidePreview();
     container.replaceChildren();
     const list = Object.values(nodes);
@@ -131,10 +132,25 @@ export function renderGraph(container, opts) {
         item.style.top = r.row * ROW + 'px';
         item.style.paddingLeft = gutter + 'px';
 
+        if (r.id === confirmId) item.dataset.deleting = 'true';
         const label = document.createElement('span');
         label.className = 'graph-label';
         label.textContent = n.question;
         item.append(label);
+        const remove = document.createElement('button');
+        remove.className = 'graph-delete';
+        remove.tabIndex = -1;
+        remove.title = 'Delete…';
+        const bin = document.createElementNS(SVG, 'svg');
+        bin.setAttribute('viewBox', '0 0 24 24');
+        bin.setAttribute('aria-hidden', 'true');
+        const can = document.createElementNS(SVG, 'path');
+        can.setAttribute('d', 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6');
+        bin.append(can);
+        remove.append(bin);
+        remove.setAttribute('aria-label', 'Delete');
+        remove.disabled = busy;
+        remove.onclick = event => { event.stopPropagation(); onDelete(r.id); };
         if (r.children) {
             const toggle = document.createElement('button');
             toggle.className = 'graph-toggle';
@@ -147,6 +163,7 @@ export function renderGraph(container, opts) {
             toggle.onclick = event => { event.stopPropagation(); onToggle(r.id); };
             item.append(toggle);
         }
+        item.append(remove);
 
         item.onclick = () => { if (!busy) onOpen(r.id); };
         const show = () => { previewTimer = setTimeout(() => showPreview(item, n, r), 220); };
@@ -154,11 +171,39 @@ export function renderGraph(container, opts) {
         item.onpointerleave = hidePreview;
         item.onfocus = () => showPreview(item, n, r);
         item.onblur = hidePreview;
-        item.onkeydown = event => keyNav(event, r, layout, items, {busy, onOpen, onToggle});
+        item.onkeydown = event => { if (event.key === 'Delete' && !busy) onDelete(r.id); else keyNav(event, r, layout, items, {busy, onOpen, onToggle}); };
         items.push(item);
         canvas.append(item);
     }
     container.append(canvas);
+    // Delete asks on a full-width line right under the question; the row stays highlighted meanwhile.
+    const asking = confirmId && layout.rows.find(r => r.id === confirmId);
+    if (asking) {
+        const under = followUps(nodes, confirmId);
+        const bar = document.createElement('div');
+        bar.className = 'graph-confirm';
+        bar.setAttribute('role', 'alertdialog');
+        const ask = document.createElement('span');
+        ask.textContent = !nodes[confirmId].parent ? `Delete this conversation${under ? ` and its ${under} follow-up${under > 1 ? 's' : ''}` : ''}?`
+            : under ? `Delete this and its ${under} follow-up${under > 1 ? 's' : ''}?` : 'Delete this question?';
+        bar.setAttribute('aria-label', ask.textContent);
+        const choice = (text, action, cls) => {
+            const b = document.createElement('button');
+            b.className = 'graph-choice ' + cls;
+            b.textContent = text;
+            b.disabled = busy;
+            b.onclick = action;
+            return b;
+        };
+        const cancel = choice('Cancel', () => onDelete(null), '');
+        bar.append(ask, choice('Delete', () => onConfirm(confirmId), 'danger'), cancel);
+        bar.onkeydown = event => { if (event.key === 'Escape') { event.stopPropagation(); onDelete(null); } };
+        bar.style.top = (asking.row + 1) * ROW + 'px';
+        canvas.style.height = Math.max(layout.rows.length, asking.row + 3) * ROW + 'px';   // room under the last row
+        canvas.append(bar);
+        cancel.focus({preventScroll: true});
+        bar.scrollIntoView({block: 'nearest'});
+    }
     return layout.rows.length;
 }
 

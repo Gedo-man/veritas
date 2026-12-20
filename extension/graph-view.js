@@ -4,7 +4,8 @@
  * One row per question, branches drawn as coloured lanes in a narrow gutter
  * (layout from model.laneLayout). Rows follow the WAI-ARIA tree pattern:
  * Up/Down move, Right expands or enters, Left collapses or goes to the parent,
- * Enter opens, Home/End jump. Hover or focus shows a preview card.
+ * Enter opens, Home/End jump. Hover or focus shows a preview card (with the time).
+ * A folded question shows "+N" (click to unfold); an open one with follow-ups shows "hide" on hover.
  */
 import {laneLayout, lineage} from './model.js';
 
@@ -22,17 +23,6 @@ export function relativeTime(iso, now = Date.now()) {
         if (s >= size) return Math.floor(s / size) + unit;
     }
     return '';
-}
-
-/** Ids that match the query, plus their ancestors (so matches are never hidden). */
-export function searchMatches(nodes, query) {
-    const q = query.trim().toLowerCase();
-    if (!q) return null;
-    const hits = new Set();
-    for (const n of Object.values(nodes)) {
-        if ((n.question + '\n' + n.answer).toLowerCase().includes(q)) hits.add(n.id);
-    }
-    return hits;
 }
 
 let preview = null;
@@ -68,21 +58,17 @@ function showPreview(row, node, info) {
 
 /**
  * Render the map into `container`.
- * opts: {nodes, parent, busy, query, collapsed:Set, onOpen(id), onToggle(id), focusId}
+ * opts: {nodes, parent, busy, collapsed:Set, onOpen(id), onToggle(id), focusId}
  * Returns the number of visible rows.
  */
 export function renderGraph(container, opts) {
-    const {nodes, parent, busy, query = '', collapsed, onOpen, onToggle, focusId} = opts;
+    const {nodes, parent, busy, collapsed, onOpen, onToggle, focusId} = opts;
     hidePreview();
     container.replaceChildren();
     const list = Object.values(nodes);
     if (!list.length) return 0;
 
-    const hits = searchMatches(nodes, query);
-    const keep = new Set();
-    if (hits) for (const id of hits) for (const n of lineage(nodes, id)) keep.add(n.id);
-    const shown = hits ? list.filter(n => keep.has(n.id)) : list;
-    const layout = laneLayout(shown, hits ? new Set() : collapsed);
+    const layout = laneLayout(list, collapsed);
     const active = new Set(parent ? lineage(nodes, parent).map(n => n.id) : []);
     const activeRoot = parent ? lineage(nodes, parent)[0].id : null;
     const rootOf = new Map();
@@ -141,8 +127,7 @@ export function renderGraph(container, opts) {
         item.tabIndex = r.id === focusable ? 0 : -1;
         item.dataset.id = r.id;
         item.dataset.active = String(active.has(r.id));
-        item.dataset.dim = String(Boolean(activeRoot && rootOf.get(r.id) !== activeRoot) || Boolean(hits && !hits.has(r.id)));
-        item.dataset.match = String(Boolean(hits?.has(r.id)));
+        item.dataset.dim = String(Boolean(activeRoot && rootOf.get(r.id) !== activeRoot));
         item.style.top = r.row * ROW + 'px';
         item.style.paddingLeft = gutter + 'px';
 
@@ -150,22 +135,13 @@ export function renderGraph(container, opts) {
         label.className = 'graph-label';
         label.textContent = n.question;
         item.append(label);
-        if (r.hidden) {
-            const badge = document.createElement('span');
-            badge.className = 'graph-badge';
-            badge.textContent = '+' + r.hidden;
-            badge.title = `${r.hidden} hidden follow-up${r.hidden > 1 ? 's' : ''}`;
-            item.append(badge);
-        }
-        const time = document.createElement('span');
-        time.className = 'graph-time';
-        time.textContent = relativeTime(n.created);
-        item.append(time);
-        if (r.children && !hits) {
+        if (r.children) {
             const toggle = document.createElement('button');
             toggle.className = 'graph-toggle';
             toggle.tabIndex = -1;
-            toggle.textContent = r.hidden ? '▸' : '▾';
+            toggle.dataset.folded = String(Boolean(r.hidden));
+            toggle.textContent = r.hidden ? '+' + r.hidden : 'hide';
+            toggle.title = r.hidden ? `Show ${r.hidden} follow-up${r.hidden > 1 ? 's' : ''}` : 'Hide the follow-ups';
             toggle.setAttribute('aria-label', r.hidden ? 'Expand' : 'Collapse');
             toggle.disabled = busy;
             toggle.onclick = event => { event.stopPropagation(); onToggle(r.id); };

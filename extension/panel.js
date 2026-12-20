@@ -27,6 +27,7 @@ let provider = 'gemini';
 let picked = null;        // source attached to the next new question; null = plain question
 let lastCapture = null;
 let lastPdfRequest = null;
+let shownParent;          // the question the chat was last scrolled to
 let summarizing = null;   // link whose source summary is being made
 let summaryError = '';
 let shownSummary = '';    // summary text last put in the editor
@@ -196,14 +197,11 @@ const reload = () => load().catch(report);
 // Conversation map: one compact graph for every conversation on this page.
 let collapsed = new Set();
 let collapsedFor = null;
-let graphQuery = '';
 let graphFocus = null;
 
 function defaultCollapse() {
     if (collapsedFor === pageKey) return;
     collapsedFor = pageKey;
-    graphQuery = '';
-    $('graphSearch').value = '';
     const all = Object.values(nodes);
     const activeRoot = parent ? lineage(nodes, parent)[0].id : null;
     // Small pages show everything; larger ones start with each conversation folded.
@@ -219,7 +217,7 @@ function openNode(id) {
     graphFocus = id;
     invalidate();
     render();
-    $('question').focus();
+    $('question').focus({preventScroll: true});
 }
 
 function toggleNode(id, focusId = null) {
@@ -237,16 +235,15 @@ function renderMap() {
     $('graphPanel').hidden = count === 0;
     $('emptyState').hidden = count !== 0 || active;
     $('graphPanel').dataset.mode = active ? 'thread' : 'home';
+    if (active) $('graphPanel').open = true;   // the header that folds the map is shown on home only
     const roots = Object.values(nodes).filter(n => !n.parent).length;
     const label = $('unsaved').checked || pageKey === FREE_KEY ? 'Temporary' : 'Conversations';
     $('graphTitle').textContent = `${label} · ${roots} thread${roots === 1 ? '' : 's'}, ${count} question${count === 1 ? '' : 's'}`;
     $('question').placeholder = active ? 'Ask a follow-up (branches from the selected question)…' : 'Start a new conversation…';
-    const shown = renderGraph($('tree'), {
-        nodes, parent, busy, query: graphQuery, collapsed,
+    renderGraph($('tree'), {
+        nodes, parent, busy, collapsed,
         onOpen: openNode, onToggle: toggleNode, focusId: graphFocus
     });
-    $('graphNoMatch').hidden = !(count && graphQuery && !shown);
-    for (const id of ['graphSearch', 'graphCollapseAll', 'graphExpandAll']) $(id).disabled = busy;
     if (active && $('graphPanel').open !== false) {
         $('tree').querySelector('[aria-selected="true"]')?.scrollIntoView({block: 'nearest'});
     }
@@ -319,6 +316,11 @@ function render() {
         answer.textContent = n.answer;
         article.append(bubble, answer);
         thread.append(article);
+    }
+    // A newly opened question, or a new answer: show it at the top, ready to continue from it.
+    if (parent !== shownParent) {
+        shownParent = parent;
+        thread.lastElementChild?.scrollIntoView({block: 'start'});
     }
     controls();
 }
@@ -773,19 +775,6 @@ chrome.tabs.onUpdated.addListener((id, change, updated) => {
     if (id === tab?.id && (change.url || change.status === 'complete')) reload();
 });
 window.addEventListener('resize', () => { removeTooltip(); hidePreview(); });
-$('graphSearch').oninput = () => { graphQuery = $('graphSearch').value; graphFocus = null; renderMap(); };
-$('graphSearch').onkeydown = event => {
-    const first = $('tree').querySelector('[data-match="true"]');
-    if (event.key === 'Enter' && first) { event.preventDefault(); openNode(first.dataset.id); }
-    if (event.key === 'ArrowDown') { event.preventDefault(); ($('tree').querySelector('[tabindex="0"]') || first)?.focus(); }
-    if (event.key === 'Escape' && graphQuery) { event.preventDefault(); $('graphSearch').value = ''; graphQuery = ''; renderMap(); }
-};
-$('graphCollapseAll').onclick = () => {
-    collapsed = new Set(Object.values(nodes).filter(n => Object.values(nodes).some(c => c.parent === n.id)).map(n => n.id));
-    if (parent) for (const n of lineage(nodes, parent).slice(0, -1)) collapsed.delete(n.id);
-    renderMap();
-};
-$('graphExpandAll').onclick = () => { collapsed = new Set(); renderMap(); };
 $('tree').addEventListener('scroll', () => hidePreview({keepPending: true}));
 controls();
 reload().then(runMenuRequest).catch(report);

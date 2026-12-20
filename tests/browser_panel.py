@@ -56,7 +56,8 @@ MOCK = r'''
     storage: {session: store('session'), local: store('local'), onChanged: ev()},
     tabs: {query: async () => [{id: 1, url: 'https://example.org/resnet', title: 'ResNet'}], onActivated: ev(), onUpdated: ev()},
     // The summary model "rewrites" by returning the previous summary it was given, marked.
-    runtime: {sendNativeMessage: async (host, body) => body.message === 'summarize-source' ? {summary: 'Rewritten: ' + body.previous} : {ok: true}, sendMessage: async () => ({ok: true}), onMessage: ev()},
+    runtime: {sendNativeMessage: async (host, body) => body.message === 'summarize-source' ? {summary: 'Rewritten: ' + body.previous}
+      : body.context ? {answer: 'Answer to the new branch.', memory: []} : {ok: true}, sendMessage: async () => ({ok: true}), onMessage: ev()},
     permissions: {request: async () => true}
   };
 })();
@@ -75,24 +76,33 @@ with sync_playwright() as p:
         rows = page.get_by_role('treeitem')
         # 13 nodes > 12, so each multi-question conversation starts folded: 3 root rows.
         assert rows.count() == 3, rows.count()
-        assert page.locator('.graph-badge').all_inner_texts() == ['+7', '+2', '+1'], page.locator('.graph-badge').all_inner_texts()
+        folded = page.locator('.graph-toggle[data-folded="true"]')
+        assert folded.all_inner_texts() == ['+7', '+2', '+1'], folded.all_inner_texts()
+        assert page.locator('.brand').count() == 0 and page.locator('#capture').is_visible()
+        # Home: the count header, no search bar, no times, no symbols.
+        assert page.locator('#graphTitle').is_visible()
+        assert page.get_by_role('searchbox').count() == 0
+        assert not any(c in tree.inner_text() for c in '⊟⊞▾▸'), tree.inner_text()
+        assert not any(t.endswith(('h', 'd', 'm')) and t[:-1].isdigit() for t in tree.inner_text().split()), tree.inner_text()
         # Newest activity first: r1 has the most recent follow-up (j).
         assert rows.nth(0).get_attribute('aria-label') == 'Why do residual connections help optimisation?'
         if shots: page.screenshot(path=str(shots / f'home-folded-{scheme}.png'))
-        page.get_by_role('button', name='Expand all').click()
+        while folded.count(): folded.first.click()      # "+N" unfolds
         assert rows.count() == 13
         if shots: page.screenshot(path=str(shots / f'home-expanded-{scheme}.png'))
         # Lanes: the branching conversation needs more than one lane, and stays compact.
         width = page.evaluate("document.querySelector('.graph-lanes').getAttribute('width')")
         assert 20 < int(width) <= 112, width
-        # Search narrows to matches + ancestors.
-        page.get_by_role('searchbox', name='Search conversations').fill('euler')
-        assert rows.count() == 3, rows.count()  # r1 -> c -> j
-        assert page.locator('[data-match="true"]').count() == 1
-        page.keyboard.press('Enter')
+        # Opening a question: the thread shows, and the home header is gone.
+        rows.filter(has_text='Is the Euler discretisation exact?').click()
         page.locator('#thread').get_by_text('Is the Euler discretisation exact?', exact=True).wait_for()
         assert page.locator('[aria-selected="true"]').get_attribute('aria-label') == 'Is the Euler discretisation exact?'
-        page.get_by_role('searchbox', name='Search conversations').fill('')
+        assert not page.locator('#graphTitle').is_visible()
+        # The chat jumps to the opened question, not the start of the conversation.
+        # (it starts on screen, above the question box)
+        top = lambda text: page.locator('#thread article', has_text=text).last.evaluate('e => e.getBoundingClientRect().top')
+        box = lambda: page.locator('.question-composer').evaluate('e => e.getBoundingClientRect().top')
+        assert 0 <= top('Is the Euler discretisation exact?') < box() - 30, (top('Is the Euler discretisation exact?'), box())
         if shots: page.screenshot(path=str(shots / f'thread-{scheme}.png'))
         # Advanced shows the running summary stored on the open answer, and it can be left out.
         page.get_by_role('button', name='Advanced').click()
@@ -111,10 +121,25 @@ with sync_playwright() as p:
         rows.filter(has_text='highway').hover()
         page.locator('.graph-preview').get_by_text('Answer to: Compare with highway networks', exact=False).wait_for()
         if shots: page.screenshot(path=str(shots / f'preview-{scheme}.png'))
-        # Collapse via the fold button hides descendants and shows a count.
+        # "hide" shows on hover only; it folds the follow-ups into a "+N".
         page.mouse.move(5, 5)
+        assert not page.locator('[data-id="r3"] .graph-toggle').is_visible()
+        page.locator('[data-id="r3"]').hover()
         page.locator('[data-id="r3"] .graph-toggle').click()
-        assert page.locator('[data-id="r3"] .graph-badge').inner_text() == '+2'
+        assert page.locator('[data-id="r3"] .graph-toggle').inner_text() == '+2'
+        # Branching from an earlier question: the new branch is selected and the chat shows it.
+        page.mouse.move(5, 5)
+        rows.filter(has_text='What is the gradient through the skip path?').click()
+        page.locator('#question').fill('A new branch question')
+        page.locator('#askDirect').click()
+        page.locator('#status').get_by_text('Answer received', exact=False).wait_for()
+        assert page.locator('[aria-selected="true"]').get_attribute('aria-label') == 'A new branch question'
+        assert 0 <= top('A new branch question') < box() - 30, (top('A new branch question'), box())
+        if shots: page.screenshot(path=str(shots / f'new-branch-{scheme}.png'))
+        # Home returns to the whole map, with its header.
+        page.get_by_role('button', name='Main menu').click()
+        assert page.locator('[aria-selected="true"]').count() == 0
+        assert page.locator('#graphTitle').is_visible()
         # Source summary: an edit is saved, rewritten by the model with it as context, and kept after reload.
         page.get_by_role('button', name='Summary').click()
         dialog = page.locator('#summaryDialog')
@@ -146,9 +171,6 @@ with sync_playwright() as p:
         assert dialog.get_by_label('My note on the summary').input_value() == 'Compare with DenseNet.'
         assert dialog.get_by_label('Source summary').input_value().startswith('Rewritten: ResNets')
         dialog.get_by_role('button', name='Close').click()
-        page.get_by_role('searchbox', name='Search conversations').fill('euler')
-        page.get_by_role('searchbox', name='Search conversations').press('Enter')
-        page.get_by_role('searchbox', name='Search conversations').fill('')
         # Advanced shows it as its own card, which can be left out.
         page.get_by_role('button', name='Advanced').click()
         card = page.locator('.context-card', has_text='Source summary')
@@ -158,9 +180,6 @@ with sync_playwright() as p:
         if shots: page.screenshot(path=str(shots / f'advanced-source-summary-{scheme}.png'))
         card.get_by_role('checkbox').uncheck()
         page.keyboard.press('Escape')
-        # Home returns to the whole map.
-        page.get_by_role('button', name='Main menu').click()
-        assert page.locator('[aria-selected="true"]').count() == 0
         assert not errors, errors
         page.close()
     browser.close()

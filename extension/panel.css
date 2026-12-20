@@ -32,9 +32,6 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 @media (prefers-reduced-motion: reduce) { #capture, #capture span { transition: none; } }
 /* While the full label is open, the count gives up space so a narrow header still fits. */
 #capture:hover + #blockCount, #capture:focus-visible + #blockCount { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* The name: the icon and "veritas", always lowercase, in a serif face. */
-.brand { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; margin-left: 4px; font: 600 15px/1 Georgia, 'Times New Roman', serif; letter-spacing: .01em; color: CanvasText; user-select: none; }
-.brand img { display: block; border-radius: 4px; }
 header #page { display: block; margin: 0 0 0 8px; }
 .website-button { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: none; border-radius: 6px; color: inherit; text-decoration: none; font-size: 15px; }
 .website-button img { width: 16px; height: 16px; object-fit: contain; }
@@ -63,11 +60,13 @@ header #page { display: block; margin: 0 0 0 8px; }
 #graphPanel { border-top: none; padding: 4px 0 8px; }
 #graphPanel > summary { cursor: pointer; font-size: 12px; font-weight: 600; opacity: .75; padding: 4px 0; list-style-position: inside; }
 #graphPanel > summary:hover { opacity: 1; }
-.graph-tools { display: flex; gap: 4px; align-items: center; margin: 4px 0 6px; }
-#graphSearch { flex: 1; min-width: 0; font: inherit; font-size: 12px; padding: 5px 9px; border: 1px solid #8885; border-radius: 7px; background: transparent; color: CanvasText; }
-#graphSearch:focus { outline: 2px solid #2563eb; outline-offset: -1px; }
-.icon-button { width: 28px; height: 28px; margin: 0; padding: 0; border: 1px solid #8884; border-radius: 7px; background: transparent; color: CanvasText; font-size: 15px; line-height: 1; opacity: .7; }
-.icon-button:hover { opacity: 1; background: #8882; }
+#graphPanel[data-mode="thread"] > summary { display: none; }   /* the count and fold header belong to home */
+#graphPanel[data-mode="thread"] { padding-top: 0; }
+/* Fold control as words, not symbols: "+N" on a folded question, "hide" on hover of an open one. */
+.graph-toggle { flex-shrink: 0; margin: 0; padding: 1px 7px; border: none; border-radius: 9px; background: #8883; color: CanvasText; font-size: 10px; line-height: 16px; }
+.graph-toggle:hover { background: #8885; }
+.graph-toggle[data-folded="false"] { display: none; background: transparent; opacity: .6; }
+.graph-row:hover .graph-toggle[data-folded="false"], .graph-row:focus-visible .graph-toggle[data-folded="false"] { display: inline-block; }
 #tree { position: relative; overflow-y: auto; overflow-x: hidden; border-radius: 8px; overscroll-behavior: contain; }
 #graphPanel[data-mode="home"] #tree { max-height: 62vh; }
 #graphPanel[data-mode="thread"] #tree { max-height: 30vh; resize: vertical; min-height: 64px; }
@@ -85,14 +84,7 @@ header #page { display: block; margin: 0 0 0 8px; }
 .graph-row[data-active="true"]:not([aria-selected="true"]) { background: color-mix(in srgb, Canvas 94%, #2563eb); }
 .graph-row[data-dim="true"] { opacity: .5; }
 .graph-row[data-dim="true"]:hover, .graph-row[data-dim="true"]:focus-visible { opacity: 1; }
-.graph-row[data-match="true"] .graph-label { text-decoration: underline 2px #eab308; text-underline-offset: 3px; }
 .graph-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.graph-badge { flex-shrink: 0; font-size: 10px; padding: 1px 6px; border-radius: 9px; background: #8883; }
-.graph-time { flex-shrink: 0; font-size: 10px; opacity: .55; min-width: 22px; text-align: right; }
-.graph-toggle { flex-shrink: 0; width: 22px; height: 22px; margin: 0; padding: 0; border: none; border-radius: 5px; background: transparent; color: CanvasText; opacity: .6; font-size: 11px; }
-.graph-toggle:hover { opacity: 1; background: #8883; }
-.graph-note { margin: 6px 2px 0; font-size: 11px; opacity: .55; }
-.graph-keys { font-size: 10px; opacity: .4; }
 .graph-preview { position: fixed; left: 12px; right: 12px; z-index: 300; max-width: 560px; padding: 10px 12px; border: 1px solid #8885; border-radius: 10px; background: color-mix(in srgb, Canvas 94%, transparent); backdrop-filter: blur(12px); box-shadow: 0 6px 24px #0003; font-size: 12px; pointer-events: none; overflow-wrap: anywhere; }
 .graph-preview strong { display: block; margin-bottom: 4px; }
 .graph-preview p { margin: 0 0 6px; white-space: pre-wrap; opacity: .85; max-height: 160px; overflow: hidden; }

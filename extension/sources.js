@@ -5,8 +5,8 @@
  * In "don't save" mode (dbUnsavedSession), and for a chat without its own address,
  * the source goes to chrome.storage.session instead, and only the latest one is kept there.
  *
- * Record: {link, title, capturedAt, complete, blocks: [{id, text, order, role?, kind?, selector?, page?, heading?}]}
- * A new read is merged into the saved source by reconcile().
+ * Record: {link, title, capturedAt, complete, blocks: [{id, text, order, role?, kind?, selector?, page?, heading?}], summary?}
+ * A new read is merged into the saved source by reconcile(). `summary` is kept as it is (see source-summary.js).
  */
 import {mergeOrder} from './chat-blocks.js';
 
@@ -17,7 +17,7 @@ export const PREFIX = 'source:';
 const OLD_PREFIX = 'capture:page:';   // saved captures of earlier versions
 export const KEPT_OLD = 'Recapture would remove most of this page. Kept the saved version.';
 
-const sha256 = async text => Array.from(
+export const sha256 = async text => Array.from(
     new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))),
     x => x.toString(16).padStart(2, '0')).join('');
 
@@ -62,7 +62,8 @@ export function reconcile(old, read) {
     const added = [...readIds].filter(id => !oldIds.has(id)).length;
     const source = (blocks, complete) => ({
         link: read.link, title: read.title || old?.title || '', capturedAt: read.capturedAt,
-        complete, blocks: blocks.map((b, order) => ({...b, order}))
+        complete, blocks: blocks.map((b, order) => ({...b, order})),
+        ...(old?.summary ? {summary: old.summary} : {})
     });
     if (!oldIds.size) return {source: source(read.blocks, read.complete), added, removed: 0};
     if (read.complete) {
@@ -107,6 +108,15 @@ export async function save(link, read) {
         await local.set({[key]: result.source});
     }
     return result;
+}
+
+/** Store the summary on the page's source, in the area the source lives in. */
+export async function setSummary(link, summary) {
+    const key = await sourceKey(link);
+    for (const area of [session, local]) {
+        const source = (await area.get(key))[key];
+        if (source?.link === link) return area.set({[key]: {...source, summary}});
+    }
 }
 
 export async function remove(link) {

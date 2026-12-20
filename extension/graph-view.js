@@ -4,9 +4,10 @@
  * One row per question, branches drawn as coloured lanes in a narrow gutter
  * (layout from model.laneLayout). Rows follow the WAI-ARIA tree pattern:
  * Up/Down move, Right expands or enters, Left collapses or goes to the parent,
- * Enter opens, Home/End jump. Hover or focus shows a preview card.
+ * Enter opens, Home/End jump. Hover or focus shows a preview card (with the time).
+ * A folded question shows "+N" (click to unfold); an open one with follow-ups shows "hide" on hover.
  */
-import {laneLayout, lineage} from './model.js';
+import {laneLayout, lineage, followUps} from './model.js';
 
 const ROW = 32;           // px per row
 const LANE_MAX = 12;      // px between lanes (shrinks when many lanes)
@@ -22,17 +23,6 @@ export function relativeTime(iso, now = Date.now()) {
         if (s >= size) return Math.floor(s / size) + unit;
     }
     return '';
-}
-
-/** Ids that match the query, plus their ancestors (so matches are never hidden). */
-export function searchMatches(nodes, query) {
-    const q = query.trim().toLowerCase();
-    if (!q) return null;
-    const hits = new Set();
-    for (const n of Object.values(nodes)) {
-        if ((n.question + '\n' + n.answer).toLowerCase().includes(q)) hits.add(n.id);
-    }
-    return hits;
 }
 
 let preview = null;
@@ -68,21 +58,18 @@ function showPreview(row, node, info) {
 
 /**
  * Render the map into `container`.
- * opts: {nodes, parent, busy, query, collapsed:Set, onOpen(id), onToggle(id), focusId}
+ * opts: {nodes, parent, busy, collapsed:Set, onOpen(id), onToggle(id), focusId,
+ *        confirmId (row asking to delete), onDelete(id | null), onConfirm(id)}
  * Returns the number of visible rows.
  */
 export function renderGraph(container, opts) {
-    const {nodes, parent, busy, query = '', collapsed, onOpen, onToggle, focusId} = opts;
+    const {nodes, parent, busy, collapsed, onOpen, onToggle, focusId, confirmId = null, onDelete = () => {}, onConfirm = () => {}} = opts;
     hidePreview();
     container.replaceChildren();
     const list = Object.values(nodes);
     if (!list.length) return 0;
 
-    const hits = searchMatches(nodes, query);
-    const keep = new Set();
-    if (hits) for (const id of hits) for (const n of lineage(nodes, id)) keep.add(n.id);
-    const shown = hits ? list.filter(n => keep.has(n.id)) : list;
-    const layout = laneLayout(shown, hits ? new Set() : collapsed);
+    const layout = laneLayout(list, collapsed);
     const active = new Set(parent ? lineage(nodes, parent).map(n => n.id) : []);
     const activeRoot = parent ? lineage(nodes, parent)[0].id : null;
     const rootOf = new Map();
@@ -141,36 +128,42 @@ export function renderGraph(container, opts) {
         item.tabIndex = r.id === focusable ? 0 : -1;
         item.dataset.id = r.id;
         item.dataset.active = String(active.has(r.id));
-        item.dataset.dim = String(Boolean(activeRoot && rootOf.get(r.id) !== activeRoot) || Boolean(hits && !hits.has(r.id)));
-        item.dataset.match = String(Boolean(hits?.has(r.id)));
+        item.dataset.dim = String(Boolean(activeRoot && rootOf.get(r.id) !== activeRoot));
         item.style.top = r.row * ROW + 'px';
         item.style.paddingLeft = gutter + 'px';
 
+        if (r.id === confirmId) item.dataset.deleting = 'true';
         const label = document.createElement('span');
         label.className = 'graph-label';
         label.textContent = n.question;
         item.append(label);
-        if (r.hidden) {
-            const badge = document.createElement('span');
-            badge.className = 'graph-badge';
-            badge.textContent = '+' + r.hidden;
-            badge.title = `${r.hidden} hidden follow-up${r.hidden > 1 ? 's' : ''}`;
-            item.append(badge);
-        }
-        const time = document.createElement('span');
-        time.className = 'graph-time';
-        time.textContent = relativeTime(n.created);
-        item.append(time);
-        if (r.children && !hits) {
+        const remove = document.createElement('button');
+        remove.className = 'graph-delete';
+        remove.tabIndex = -1;
+        remove.title = 'Delete…';
+        const bin = document.createElementNS(SVG, 'svg');
+        bin.setAttribute('viewBox', '0 0 24 24');
+        bin.setAttribute('aria-hidden', 'true');
+        const can = document.createElementNS(SVG, 'path');
+        can.setAttribute('d', 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6');
+        bin.append(can);
+        remove.append(bin);
+        remove.setAttribute('aria-label', 'Delete');
+        remove.disabled = busy;
+        remove.onclick = event => { event.stopPropagation(); onDelete(r.id); };
+        if (r.children) {
             const toggle = document.createElement('button');
             toggle.className = 'graph-toggle';
             toggle.tabIndex = -1;
-            toggle.textContent = r.hidden ? '▸' : '▾';
+            toggle.dataset.folded = String(Boolean(r.hidden));
+            toggle.textContent = r.hidden ? '+' + r.hidden : 'hide';
+            toggle.title = r.hidden ? `Show ${r.hidden} follow-up${r.hidden > 1 ? 's' : ''}` : 'Hide the follow-ups';
             toggle.setAttribute('aria-label', r.hidden ? 'Expand' : 'Collapse');
             toggle.disabled = busy;
             toggle.onclick = event => { event.stopPropagation(); onToggle(r.id); };
             item.append(toggle);
         }
+        item.append(remove);
 
         item.onclick = () => { if (!busy) onOpen(r.id); };
         const show = () => { previewTimer = setTimeout(() => showPreview(item, n, r), 220); };
@@ -178,11 +171,39 @@ export function renderGraph(container, opts) {
         item.onpointerleave = hidePreview;
         item.onfocus = () => showPreview(item, n, r);
         item.onblur = hidePreview;
-        item.onkeydown = event => keyNav(event, r, layout, items, {busy, onOpen, onToggle});
+        item.onkeydown = event => { if (event.key === 'Delete' && !busy) onDelete(r.id); else keyNav(event, r, layout, items, {busy, onOpen, onToggle}); };
         items.push(item);
         canvas.append(item);
     }
     container.append(canvas);
+    // Delete asks on a full-width line right under the question; the row stays highlighted meanwhile.
+    const asking = confirmId && layout.rows.find(r => r.id === confirmId);
+    if (asking) {
+        const under = followUps(nodes, confirmId);
+        const bar = document.createElement('div');
+        bar.className = 'graph-confirm';
+        bar.setAttribute('role', 'alertdialog');
+        const ask = document.createElement('span');
+        ask.textContent = !nodes[confirmId].parent ? `Delete this conversation${under ? ` and its ${under} follow-up${under > 1 ? 's' : ''}` : ''}?`
+            : under ? `Delete this and its ${under} follow-up${under > 1 ? 's' : ''}?` : 'Delete this question?';
+        bar.setAttribute('aria-label', ask.textContent);
+        const choice = (text, action, cls) => {
+            const b = document.createElement('button');
+            b.className = 'graph-choice ' + cls;
+            b.textContent = text;
+            b.disabled = busy;
+            b.onclick = action;
+            return b;
+        };
+        const cancel = choice('Cancel', () => onDelete(null), '');
+        bar.append(ask, choice('Delete', () => onConfirm(confirmId), 'danger'), cancel);
+        bar.onkeydown = event => { if (event.key === 'Escape') { event.stopPropagation(); onDelete(null); } };
+        bar.style.top = (asking.row + 1) * ROW + 'px';
+        canvas.style.height = Math.max(layout.rows.length, asking.row + 3) * ROW + 'px';   // room under the last row
+        canvas.append(bar);
+        cancel.focus({preventScroll: true});
+        bar.scrollIntoView({block: 'nearest'});
+    }
     return layout.rows.length;
 }
 

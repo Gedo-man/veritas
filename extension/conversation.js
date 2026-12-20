@@ -11,7 +11,7 @@
  * Never imported directly by content scripts.
  */
 
-import { buildPayload, lineage, newNode, resolveAnchor } from './model.js';
+import { buildPayload, lineage, newNode, resolveAnchor, droppedTurn, summaryOf, fallbackSummary, SUMMARY_LIMIT, removeNodes } from './model.js';
 import { routePage } from './router.js';
 
 const session = chrome.storage.session;
@@ -143,6 +143,22 @@ export async function requestAnswer(body) {
 }
 
 
+/**
+ * Work out the running summary for a new answer under `parent`.
+ * Only when a turn leaves the raw window is the cheap summary model called.
+ * If that call fails the answer is still saved: the turn is kept as plain text.
+ */
+export async function nextSummary(nodes, parent, provider) {
+    const previous = summaryOf(nodes, parent), turn = droppedTurn(nodes, parent);
+    if (!turn) return previous;
+    try {
+        const r = await chrome.runtime.sendNativeMessage(NATIVE_HOST, {message: 'summarize', provider, summary: previous, turn});
+        if (typeof r?.summary === 'string' && r.summary.trim()) return r.summary.slice(0, SUMMARY_LIMIT);
+    } catch {}
+    return fallbackSummary(previous, turn);
+}
+
+
 // ============================================================
 // 4. ANCHOR AND BRANCH OPERATIONS
 // ============================================================
@@ -191,7 +207,8 @@ export function prepareQuick({
     question,
     anchor,
     nodes,
-    parent
+    parent,
+    sourceSummary = ''
 }) {
     return buildPayload({
         provider,
@@ -199,7 +216,8 @@ export function prepareQuick({
         anchor,
         nearby: [],
         nodes,
-        parent
+        parent,
+        sourceSummary
     });
 }
 
@@ -225,6 +243,7 @@ export async function appendAnswer({
     anchor,
     parent,
     result,
+    summary = '',
     stillCurrent = async () => true
 }) {
     return navigator.locks.request(
@@ -255,7 +274,8 @@ export async function appendAnswer({
                 result.answer,
                 anchor,
                 [],
-                body.provider
+                body.provider,
+                summary
             );
 
             // Construct the updated conversation tree.
@@ -291,6 +311,23 @@ export async function appendAnswer({
 }
 
 // Compare JSON objects independently of property ordering.
+/**
+ * Delete question `id` and its follow-ups (see model.removeNodes), stored the same way as appendAnswer.
+ * Fails if the conversation changed since it was read (baseRevision).
+ */
+export async function removeFromTree({key, baseRevision, id}) {
+    return navigator.locks.request('veritas-storage', async () => {
+        const {data} = await readTree(key);
+        if (data.revision !== baseRevision) throw Error('Conversation changed. Try again.');
+        if (!data.nodes[id]) throw Error('Already deleted.');
+        const nodes = removeNodes(data.nodes, id);
+        const next = {nodes, parent: nodes[data.parent] ? data.parent : null, revision: crypto.randomUUID()};
+        if (key !== FREE_KEY && !key.startsWith('qa:unsaved:')) await local.set({[key]: next});
+        await session.set({[key]: next});
+        return next;
+    });
+}
+
 export function canonicalJSON(value) {
     return JSON.stringify(value, (_, v) => {
         if (v && typeof v === 'object' && !Array.isArray(v)) {

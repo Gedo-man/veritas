@@ -79,6 +79,25 @@ Enter = open). Asking with a question selected branches from it.
 
 Select Mock to test without an API key.
 
+Long conversations keep their context: the last 4 questions go to the
+model word for word, and older ones are folded into a short running
+summary by a cheap model (`gemini-3.5-flash-lite`; set `SUMMARY_MODEL`
+in the backend's environment to change it). Each answer keeps its own summary, so a
+branch starts from its parent's. **Advanced** shows the summary before
+sending and lets you leave it out. If the summary call fails, the
+older question is kept as plain text instead.
+
+Each captured page or PDF gets a **source summary**: a short overview
+and key points. The same cheap model makes it once per capture, from
+as much text as fits in one request (a very long source is summarized
+in parts, then merged). It is
+made again only when the captured text changes, with the old summary
+given to the model as context, so what you added is kept while it
+still fits. Open it with the summary icon next to the block count and
+edit it: when you press Save, the model rewrites it with your changes.
+It goes with every question on the page,
+and **Advanced** shows it as its own card that you can leave out.
+
 ## Architecture
 
     Chrome extension
@@ -140,6 +159,7 @@ Bundled unchanged in `extension/vendor/`:
 | Library | License | Author | License file |
 |---------|---------|--------|--------------|
 | [pdf.js](https://github.com/mozilla/pdf.js) | Apache-2.0 | Mozilla | `extension/vendor/pdfjs-LICENSE.txt` |
+| [KaTeX](https://github.com/KaTeX/KaTeX) 0.19.1 | MIT | Khan Academy and contributors | `extension/vendor/katex-LICENSE.txt` |
 
 ## Release
 

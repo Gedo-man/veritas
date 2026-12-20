@@ -4,8 +4,9 @@ import {withChat} from './chat-blocks.js';
 import {buildBlocks} from './pdf-blocks.js';
 import {setupMenu} from './menu.js';
 import * as sources from './sources.js';
+import {forPrompt} from './source-summary.js';
 setupMenu();
-import {pageKey,pageIdentity,samePdf,samePage,readTree,requestAnswer,appendAnswer,matchingNodes,thread,prepareQuick,canonicalJSON} from './conversation.js';
+import {pageKey,pageIdentity,samePdf,samePage,readTree,requestAnswer,appendAnswer,matchingNodes,thread,prepareQuick,canonicalJSON,nextSummary} from './conversation.js';
 const session=chrome.storage.session;
 const reviews=new Map(), running=new Set(), readingChat=new Map();   // readingChat: tab id -> request of its full chat read
 chrome.storage.onChanged.addListener((changes,area)=>{if(area==='session'&&Object.keys(changes).some(k=>k.startsWith('qa:'))){chrome.tabs.query({}).then(tabs=>{for(const tab of tabs)if(tab.id)chrome.tabs.sendMessage(tab.id,{type:'db-refresh-anchors'},{frameId:0}).catch(()=>{});}).catch(()=>{});}});
@@ -35,7 +36,7 @@ async function capture(id,{draft,activate=false,incognito=false,resume,fullChat=
  // Only the text goes to the source; the tab's session entry keeps a small status.
  const saved=await sources.save(identity,{title:s.title,complete:s.complete??!s.truncated,blocks:s.blocks});
  await session.set({[key]:{request,identity,anchor:s.anchor||null,note:sources.describe(saved),...(saved.warning||s.note?{warning:saved.warning||s.note}:{}),...(draft!==undefined?{draft,resume}:{})}});
- if(activate)await chrome.scripting.executeScript({target:{tabId:id},files:['selection-ui.js']});return {ok:true};
+ if(activate)await chrome.scripting.executeScript({target:{tabId:id},files:['vendor/katex.min.js','math.js','selection-ui.js']});return {ok:true};
  }catch(e){const latest=(await session.get(key))[key]?.request;if(latest&&latest!==request)return {ok:false,superseded:true};   // a newer capture took over
   if(latest)await session.set({[key]:{request,error:String(e.message||e)}});return {ok:false,error:String(e.message||e)};
  }finally{if(readingChat.get(id)===request)readingChat.delete(id);}
@@ -55,9 +56,12 @@ async function quick(msg,sender){const id=sender.tab.id,t=await tabState(sender)
  const identity=pageIdentity(url),key=await pageKey(url);
  if(msg.type==='db-confirm'){
    const p=reviews.get(id);reviews.delete(id);if(!p||p.reviewId!==msg.reviewId||p.url!==url||p.key!==key||Date.now()-p.at>120000)throw Error('Review expired. Review again.');
+   // Context the user left out in Advanced (source context or memory); nothing else can be removed.
+   const empty={source_summary:'',summary:'',history:[]},without=Array.isArray(msg.without)?msg.without:[];
+   if(without.some(f=>!(f in empty)))throw Error('Invalid request.');for(const f of without)p.body.context[f]=empty[f];
    if(running.has(key))throw Error('Another question is running.');running.add(key);
    try{await snapshot(id,false,true);await tabState(sender);const before=await readTree(key);if((before.data.revision!==p.baseRevision||canonicalJSON(before.data.nodes)!==canonicalJSON(p.base)))throw Error('Conversation changed; review again.');
-   const result=await requestAnswer(p.body);const next=await appendAnswer({...p,key,result,stillCurrent:async()=>{try{await tabState(sender);return true;}catch{return false;}}});
+   const result=await requestAnswer(p.body);const summary=await nextSummary(p.base,p.parent,p.body.provider);const next=await appendAnswer({...p,key,result,summary,stillCurrent:async()=>{try{await tabState(sender);return true;}catch{return false;}}});
    return {ok:true,parent:next.parent,thread:thread(next.nodes,next.parent),options:matchingNodes(next.nodes,p.anchor,identity).map(n=>({id:n.id,question:n.question,parent:n.parent}))};
    }finally{running.delete(key);}
  }
@@ -74,7 +78,8 @@ async function quick(msg,sender){const id=sender.tab.id,t=await tabState(sender)
  if(msg.type!=='db-review')throw Error('Unknown action.');
  if(typeof msg.question!=='string'||!msg.question.trim()||msg.question.length>2000||!['mock','gemini'].includes(msg.provider))throw Error('Invalid question or provider.');
  const parent=msg.parent||null;if(parent&&!matches.some(n=>n.id===parent))throw Error('Branch changed. Resume the selection again.');
- const body=prepareQuick({provider:msg.provider,question:msg.question.trim(),anchor,nodes,parent,includeMemory:msg.includeMemory===true});body.context.answer_style='brief';
+ const sourceSummary=forPrompt((await sources.get(identity))?.summary);
+ const body=prepareQuick({provider:msg.provider,question:msg.question.trim(),anchor,nodes,parent,sourceSummary,includeMemory:msg.includeMemory===true});body.context.answer_style='brief';
  const reviewId=crypto.randomUUID();reviews.set(id,{reviewId,at:Date.now(),url,key,base:nodes,baseRevision:data.revision,body,anchor,parent});return {ok:true,reviewId,body};
 }
 chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
@@ -108,6 +113,9 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
  const opened=chrome.sidePanel.open({tabId:sender.tab.id}).then(()=>null,e=>String(e.message||e));
  (async()=>{await tabState(sender);const result=await capture(sender.tab.id,{draft:msg.draft,resume:typeof msg.parent==='string'?msg.parent:null});const error=await opened;return result.ok&&error?{ok:false,error:'Panel could not open automatically. Click the extension icon.'}:result;})().then(reply,e=>reply({ok:false,error:String(e.message||e)}));return true;
  }
+ // The popup's "don't save" toggle: the same session setting as the side panel's clock.
+ if(msg?.type==='db-unsaved'){(async()=>{if(typeof msg.set==='boolean')await navigator.locks.request('veritas-storage',()=>session.set({dbUnsavedSession:msg.set}));
+  return {ok:true,unsaved:Boolean((await session.get('dbUnsavedSession')).dbUnsavedSession)};})().then(reply,e=>reply({ok:false,error:String(e.message||e)}));return true;}
  if(!['db-anchors','db-resume','db-branch','db-review','db-confirm'].includes(msg?.type))return;
  quick(msg,sender).then(reply,e=>reply({ok:false,error:String(e.message||e)}));return true;
 });

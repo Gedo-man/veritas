@@ -1,5 +1,5 @@
 /** Side-panel controller. The selected node identifies the active branch. */
-import {requestAnswer, FREE_KEY, tabKey, pageIdentity, samePdf, sameAnchor, appendAnswer, readTree} from './conversation.js';
+import {requestAnswer, nextSummary, FREE_KEY, tabKey, pageIdentity, samePdf, sameAnchor, appendAnswer, readTree, removeFromTree} from './conversation.js';
 import {lineage, buildPayload, resolveAnchor} from './model.js';
 import {renderGraph, hidePreview} from './graph-view.js';
 import {routePage} from './router.js';
@@ -7,6 +7,7 @@ import {capturePage} from './capture.js';
 import {takeMenuRequest} from './menu.js';
 import * as sources from './sources.js';
 import {showInPage, openPdfAt, pdfHash} from './source.js';
+import * as sourceSummary from './source-summary.js';
 
 const $ = id => document.getElementById(id);
 const session = chrome.storage.session;
@@ -26,6 +27,10 @@ let provider = 'gemini';
 let picked = null;        // source attached to the next new question; null = plain question
 let lastCapture = null;
 let lastPdfRequest = null;
+let shownParent;          // the question the chat was last scrolled to
+let summarizing = null;   // link whose source summary is being made
+let summaryError = '';
+let shownSummary = '';    // summary text last put in the editor
 
 function status(message, state = 'idle') {
     $('status').textContent = message;
@@ -56,6 +61,7 @@ function controls() {
     $('nearby').disabled = busy || !snapshot;
     $('anchorContinue').disabled = $('showSource').disabled = busy || !chosen();
     $('blockCount').disabled = busy || !snapshot;
+    $('summaryButton').disabled = busy || !snapshot?.blocks.length;
     $('attached').hidden = Boolean(parent) || !picked;
     $('attachedText').textContent = picked?.text.slice(0, 200) || '';
     $('detach').disabled = busy;
@@ -134,7 +140,9 @@ async function load() {
         previousAnchor = null;
         picked = null;
         lastCapture = null;
+        summaryError = '';
         parent = null;
+        confirmDelete = null;
         $('question').value = '';
         $('nearby').checked = false;
     }
@@ -159,10 +167,12 @@ async function load() {
     if (freshCapture) {
         lastCapture = result.request;
         if (anchor) picked = anchor;
+        if (saved) makeSummary(identity);   // runs on its own; asking does not wait for it
     }
     populateAnchors(freshDraft ? anchor.id : selected);
     renderWebsite();
     $('blockCount').textContent = 'Blocks captured: ' + (snapshot?.blocks.length || 0);
+    renderSummary();
     if (supported && result?.readPdf && result.readPdf !== lastPdfRequest && !busy) {   // toolbar icon clicked on a PDF
         lastPdfRequest = result.readPdf;
         render();
@@ -188,20 +198,33 @@ const reload = () => load().catch(report);
 // Conversation map: one compact graph for every conversation on this page.
 let collapsed = new Set();
 let collapsedFor = null;
-let graphQuery = '';
 let graphFocus = null;
 
 function defaultCollapse() {
     if (collapsedFor === pageKey) return;
     collapsedFor = pageKey;
-    graphQuery = '';
-    $('graphSearch').value = '';
     const all = Object.values(nodes);
     const activeRoot = parent ? lineage(nodes, parent)[0].id : null;
     // Small pages show everything; larger ones start with each conversation folded.
     collapsed = new Set(all.length > 12
         ? all.filter(n => !n.parent && n.id !== activeRoot && all.some(c => c.parent === n.id)).map(n => n.id)
         : []);
+}
+
+// Delete a question with its follow-ups; on a root, the whole conversation and its anchor.
+let confirmDelete = null;
+async function removeQuestion(id) {
+    if (busy || !pageKey) return;
+    const before = nodes;
+    const next = await removeFromTree({key: pageKey, baseRevision: revision, id});
+    nodes = next.nodes;
+    revision = next.revision;
+    confirmDelete = null;
+    // If the open question was deleted, open the nearest question left above it.
+    while (parent && !nodes[parent]) parent = before[parent]?.parent || null;
+    invalidate();
+    render();
+    status('Deleted.', 'ready');
 }
 
 function openNode(id) {
@@ -211,7 +234,7 @@ function openNode(id) {
     graphFocus = id;
     invalidate();
     render();
-    $('question').focus();
+    $('question').focus({preventScroll: true});
 }
 
 function toggleNode(id, focusId = null) {
@@ -229,16 +252,17 @@ function renderMap() {
     $('graphPanel').hidden = count === 0;
     $('emptyState').hidden = count !== 0 || active;
     $('graphPanel').dataset.mode = active ? 'thread' : 'home';
+    if (active) $('graphPanel').open = true;   // the header that folds the map is shown on home only
     const roots = Object.values(nodes).filter(n => !n.parent).length;
     const label = $('unsaved').checked || pageKey === FREE_KEY ? 'Temporary' : 'Conversations';
     $('graphTitle').textContent = `${label} · ${roots} thread${roots === 1 ? '' : 's'}, ${count} question${count === 1 ? '' : 's'}`;
     $('question').placeholder = active ? 'Ask a follow-up (branches from the selected question)…' : 'Start a new conversation…';
-    const shown = renderGraph($('tree'), {
-        nodes, parent, busy, query: graphQuery, collapsed,
+    renderGraph($('tree'), {
+        nodes, parent, busy, collapsed, confirmId: confirmDelete,
+        onDelete: id => { confirmDelete = id; renderMap(); if (!id) $('tree').querySelector('[tabindex="0"]')?.focus(); },
+        onConfirm: id => removeQuestion(id).catch(report),
         onOpen: openNode, onToggle: toggleNode, focusId: graphFocus
     });
-    $('graphNoMatch').hidden = !(count && graphQuery && !shown);
-    for (const id of ['graphSearch', 'graphCollapseAll', 'graphExpandAll']) $(id).disabled = busy;
     if (active && $('graphPanel').open !== false) {
         $('tree').querySelector('[aria-selected="true"]')?.scrollIntoView({block: 'nearest'});
     }
@@ -308,9 +332,14 @@ function render() {
         question.textContent = n.question;
         bubble.append(question);
         const answer = document.createElement('div');
-        answer.textContent = n.answer;
+        globalThis.veritasMath.renderMath(answer, n.answer);   // math.js: LaTeX drawn as equations
         article.append(bubble, answer);
         thread.append(article);
+    }
+    // A newly opened question, or a new answer: show it at the top, ready to continue from it.
+    if (parent !== shownParent) {
+        shownParent = parent;
+        thread.lastElementChild?.scrollIntoView({block: 'start'});
     }
     controls();
 }
@@ -350,7 +379,7 @@ function prepareRequest(openEditor) {
     const blocks = snapshot?.blocks || [];
     const i = blocks.findIndex(b => sameAnchor(b, anchor));
     const nearby = $('nearby').checked && i >= 0 ? [blocks[i - 1], blocks[i + 1]].filter(Boolean) : [];
-    const body = buildPayload({provider, question, anchor, nearby, nodes, parent});
+    const body = buildPayload({provider, question, anchor, nearby, nodes, parent, sourceSummary: sourceSummary.forPrompt(snapshot?.summary)});
     pending = {
         body, anchor: anchor && {...anchor, pageUrl: pageIdentity(tab.url)},
         base: nodes, baseRevision: revision, parent, key: pageKey, generation
@@ -373,7 +402,8 @@ async function submit() {
         if (generation !== request.generation) throw Error('Page changed; review again.');
         const result = await requestAnswer(request.body);
         if (generation !== request.generation) throw Error('Page changed; result discarded.');
-        const next = await appendAnswer({...request, result, stillCurrent: async () => generation === request.generation});
+        const summary = await nextSummary(request.base, request.parent, request.body.provider);
+        const next = await appendAnswer({...request, result, summary, stillCurrent: async () => generation === request.generation});
         if (generation !== request.generation) return;
         nodes = next.nodes;
         revision = next.revision;
@@ -441,38 +471,94 @@ function renderReview(request) {
         floatOnHover(preview, () => request.body.context.anchor.text);
     }
 
-    // Optional context can be inspected and excluded.
-    function optional(title, field, empty, format) {
-        const original = structuredClone(context[field]);
-        const hasContent = original.length > 0;
-
-        if (!hasContent) return;
-
-        const card = element('div');
-        card.className = 'context-card';
-
-        const label = element('label', null, card);
+    // A context card: checkbox, title and a two-line preview; hover (or focus) opens it to scroll.
+    function card(title, text, onToggle) {
+        const box = element('div');
+        box.className = 'context-card';
+        const head = element('div', null, box);
+        head.className = 'card-head';
+        const label = element('label', null, head);
         const toggle = element('input', null, label);
         toggle.type = 'checkbox';
         toggle.checked = true;
-        toggle.disabled = !toggle.checked;
-
         label.append(' ' + title);
+        const body = element('div', text, box);
+        body.className = 'card-body';
+        body.tabIndex = 0;                                       // keyboard users can open and scroll it
+        toggle.onchange = () => { box.dataset.off = String(!toggle.checked); onToggle(toggle.checked); };
+        return {box, head, body};
+    }
 
-        const details = element('details', null, card);
-        element('summary', 'View content', details);
-        element('p', format(original) || 'No content', details);
-
-        toggle.onchange = () => {
-            context[field] = toggle.checked
-                ? structuredClone(original)
-                : empty;
-            details.hidden = !toggle.checked;
-        };
+    // Read-only context that can be left out.
+    function optional(title, field, empty, format) {
+        const kept = structuredClone(context[field]);
+        if (!kept.length) return;
+        card(title, format(kept), on => { context[field] = on ? structuredClone(kept) : empty; });
     }
 
     optional('Nearby text', 'nearby', [],
         items => items.map(b => b.text).join('\n\n'));
+
+    // Source context: the only context the user edits. Two parts in one card, as in the Summary window:
+    // the summary (auto-generated, so editing starts with the advice) and My note (edited directly).
+    // Both are saved as in the Summary window. Session memory (earlier conversation) stays view-only.
+    const saved = snapshot?.summary;
+    if (context.source_summary && saved?.text) {
+        let use = true, note = saved.note || '', text = saved.text;
+        const compose = () => {
+            context.source_summary = use ? sourceSummary.forPrompt({text, note}) : '';
+        };
+        const sourceCard = card('Source context', null, on => { use = on; compose(); });
+        sourceCard.body.remove();
+        const part = (name, withEdit) => {
+            const head = element('div', null, sourceCard.box);
+            head.className = 'card-part';
+            element('span', name, head);
+            return withEdit ? element('button', 'Edit', head) : null;
+        };
+        const edit = part('Summary', true);
+        edit.className = 'card-edit';
+        const summaryText = element('textarea', null, sourceCard.box);
+        summaryText.className = 'card-body';
+        summaryText.readOnly = true;                             // editing starts with Edit and its advice
+        summaryText.setAttribute('aria-label', 'Source summary');
+        summaryText.value = text;
+        summaryText.oninput = () => { text = summaryText.value; compose(); };
+        summaryText.onchange = () => {                           // saved, then rewritten with the edit as context
+            const link = snapshot?.identity;
+            if (!link || !snapshot.summary) return;
+            snapshot.summary = sourceSummary.edit(snapshot.summary, summaryText.value);
+            sources.setSummary(link, snapshot.summary).then(() => makeSummary(link, true)).catch(report);
+        };
+        const ask = element('div', null, sourceCard.box);
+        ask.className = 'summary-ask';
+        ask.hidden = true;
+        element('p', SUMMARY_ADVICE, ask);
+        const actions = element('div', null, ask);
+        actions.className = 'dialog-actions';
+        const toNote = element('button', 'Add to My note', actions);
+        const editSummary = element('button', 'Edit summary', actions);
+        edit.onclick = () => { ask.hidden = false; edit.hidden = true; };
+
+        part('My note', false);
+        const mine = element('textarea', null, sourceCard.box);
+        mine.className = 'card-body';
+        mine.maxLength = sourceSummary.NOTE_LIMIT;
+        mine.placeholder = 'Your own context for this source (kept word for word)…';
+        mine.setAttribute('aria-label', 'My note on the summary');
+        mine.value = note;
+        mine.oninput = () => { note = mine.value; compose(); };
+        mine.onchange = () => {                                  // saved like the Summary window's note
+            const link = snapshot?.identity;
+            if (!link || !snapshot.summary) return;
+            snapshot.summary = sourceSummary.withNote(snapshot.summary, mine.value);
+            sources.setSummary(link, snapshot.summary).then(() => status('Note saved.', 'ready'), report);
+        };
+        toNote.onclick = () => { ask.hidden = true; edit.hidden = false; mine.focus(); };
+        editSummary.onclick = () => { ask.hidden = true; summaryText.readOnly = false; summaryText.focus(); };
+    }
+
+    optional('Earlier conversation (summary)', 'summary', '', text => text);
 
     optional('Previous Q&A', 'history', [],
         items => items.map(n =>
@@ -631,6 +717,58 @@ async function clearAll() {
     await load();
 }
 
+// Source summary: made after each capture, and rewritten (with the old one as context)
+// when the page text changes or the user saves an edit. Shown and edited in its own window.
+async function makeSummary(link, rewrite = false) {
+    if (summarizing === link) return;
+    summarizing = link;
+    summaryError = '';
+    renderSummary();
+    try {
+        const before = snapshot?.summary?.text;
+        const stored = await sourceSummary.refresh(link, provider, rewrite);
+        if (snapshot?.identity === link) {
+            snapshot.summary = stored;
+            if (stored && stored.text !== before) status(before ? 'Summary updated.' : 'Summary ready.', 'ready');
+        }
+    } catch (error) {
+        if (snapshot?.identity === link) summaryError = String(error.message || error);
+    } finally {
+        if (summarizing === link) summarizing = null;
+    }
+    renderSummary();
+}
+
+function renderSummary() {
+    const s = snapshot?.summary, making = Boolean(summarizing) && summarizing === snapshot?.identity;
+    $('summaryButton').dataset.state = making ? 'busy' : '';
+    $('summarySave').disabled = making;
+    $('summaryNote').textContent = making ? 'Updating the summary…'
+        : summaryError ? 'Summary failed: ' + summaryError
+        : !s ? 'No summary yet. Capture the page to make one, or write your own.'
+        : 'It goes with every question on this page, with your note below it.';
+    // Never overwrite what the user is typing.
+    if (!$('summaryDialog').open || $('summaryText').value === shownSummary) $('summaryText').value = s?.text || '';
+    shownSummary = s?.text || '';
+    if (!$('summaryDialog').open) $('summaryMine').value = s?.note || '';
+}
+
+// Save the note word for word. If the summary text was edited too, the model rewrites it with the edit as context.
+// Shown before editing the auto-generated summary, here and in Advanced.
+const SUMMARY_ADVICE = "Auto-generated. Edit only to add what's missing from the page. For your own context, use My note below.";
+
+async function saveSummary() {
+    const link = snapshot?.identity;
+    if (!link) return;
+    const edited = $('summaryText').value !== (snapshot.summary?.text || '');
+    const summary = sourceSummary.withNote(sourceSummary.edit(snapshot.summary, $('summaryText').value), $('summaryMine').value);
+    await sources.setSummary(link, summary);
+    snapshot.summary = summary;
+    $('summaryDialog').close();
+    if (edited) await makeSummary(link, true);
+    else status('Note saved. It goes with the summary in every question on this page.', 'ready');
+}
+
 // Items of the toolbar icon's right-click menu (menu.js), by id.
 const menuActions = {'clear-page': clearPage, 'clear-all': clearAll};
 
@@ -655,6 +793,22 @@ $('capture').onclick = event => capture(event.shiftKey);
 $('anchor').onchange = () => { updateQuote(); showChosen(); };
 $('showSource').onclick = showChosen;
 $('blockCount').onclick = openAnchorPicker;
+$('summaryButton').onclick = () => {
+    $('summaryText').value = shownSummary = snapshot?.summary?.text || '';
+    $('summaryMine').value = snapshot?.summary?.note || '';
+    $('summaryText').readOnly = true;            // editing starts with the Edit button
+    $('summaryEditAsk').hidden = true;
+    $('summaryEdit').hidden = false;
+    renderSummary();
+    $('summaryDialog').showModal();
+};
+$('summaryAdvice').textContent = SUMMARY_ADVICE;
+// Edit first asks which is meant: fixing the summary, or adding the user's own thoughts to My note.
+$('summaryEdit').onclick = () => { $('summaryEditAsk').hidden = false; $('summaryEdit').hidden = true; };
+$('summaryEditYes').onclick = () => { $('summaryEditAsk').hidden = true; $('summaryText').readOnly = false; $('summaryText').focus(); };
+$('summaryToNote').onclick = () => { $('summaryEditAsk').hidden = true; $('summaryEdit').hidden = false; $('summaryMine').focus(); };
+$('summaryClose').onclick = () => $('summaryDialog').close();
+$('summarySave').onclick = () => saveSummary().catch(report);
 floatOnHover($('attachedText'), () => picked?.text || '');
 $('detach').onclick = () => { picked = null; removeTooltip(); invalidate(); controls(); };
 $('question').oninput = () => { invalidate(); controls(); };
@@ -696,19 +850,6 @@ chrome.tabs.onUpdated.addListener((id, change, updated) => {
     if (id === tab?.id && (change.url || change.status === 'complete')) reload();
 });
 window.addEventListener('resize', () => { removeTooltip(); hidePreview(); });
-$('graphSearch').oninput = () => { graphQuery = $('graphSearch').value; graphFocus = null; renderMap(); };
-$('graphSearch').onkeydown = event => {
-    const first = $('tree').querySelector('[data-match="true"]');
-    if (event.key === 'Enter' && first) { event.preventDefault(); openNode(first.dataset.id); }
-    if (event.key === 'ArrowDown') { event.preventDefault(); ($('tree').querySelector('[tabindex="0"]') || first)?.focus(); }
-    if (event.key === 'Escape' && graphQuery) { event.preventDefault(); $('graphSearch').value = ''; graphQuery = ''; renderMap(); }
-};
-$('graphCollapseAll').onclick = () => {
-    collapsed = new Set(Object.values(nodes).filter(n => Object.values(nodes).some(c => c.parent === n.id)).map(n => n.id));
-    if (parent) for (const n of lineage(nodes, parent).slice(0, -1)) collapsed.delete(n.id);
-    renderMap();
-};
-$('graphExpandAll').onclick = () => { collapsed = new Set(); renderMap(); };
 $('tree').addEventListener('scroll', () => hidePreview({keepPending: true}));
 controls();
 reload().then(runMenuRequest).catch(report);

@@ -12,12 +12,47 @@ export function lineage(nodes, id) {
     return path.reverse();
 }
 
-export function newNode(parent, question, answer, anchor, memory, provider) {
+export function newNode(parent, question, answer, anchor, memory, provider, summary = '') {
     return {
         id: crypto.randomUUID(), parent: parent || null,
-        question, answer, anchor, memory, provider,
+        question, answer, anchor, memory, provider, summary,
         created: new Date().toISOString()
     };
+}
+
+/**
+ * Remove question `id` and every follow-up under it: those answers were built on it (its text is in
+ * their history and memory), so they go too. On a root this is the whole conversation and its anchor.
+ * Returns new nodes; the input is unchanged.
+ */
+export function removeNodes(nodes, id) {
+    const out = {...nodes};
+    const kids = p => Object.values(nodes).filter(c => c.parent === p);
+    for (const stack = nodes[id] ? [id] : []; stack.length;) { const x = stack.pop(); delete out[x]; stack.push(...kids(x).map(c => c.id)); }
+    return out;
+}
+
+/** How many questions sit under `id`. */
+export const followUps = (nodes, id) => Object.values(nodes).filter(n => n.parent === id).reduce((sum, c) => sum + 1 + followUps(nodes, c.id), 0);
+
+// Conversation state has two layers: the last HISTORY turns as raw text, and
+// `summary`, a running summary of every older turn. Each node stores the summary
+// for the conversation that ends at it, so a branch starts from its parent's state.
+export const HISTORY = 4, SUMMARY_LIMIT = 4000;
+const turnOf = n => ({question: n.question.slice(0, 2000), answer: n.answer.slice(0, 3500)});
+
+// The turn that leaves the raw window when a new answer is added under `parent`, or null.
+export function droppedTurn(nodes, parent) {
+    const path = lineage(nodes, parent);
+    return path.length >= HISTORY ? turnOf(path.at(-HISTORY)) : null;
+}
+
+export const summaryOf = (nodes, parent) => (parent && nodes[parent]?.summary) || '';
+
+// Used when the summary model fails: keep the turn as plain text, newest text kept.
+export function fallbackSummary(summary, turn) {
+    const text = (summary ? summary + '\n' : '') + 'Q: ' + turn.question + '\nA: ' + turn.answer;
+    return text.slice(-SUMMARY_LIMIT);
 }
 
 // A follow-up inherits the original source, never a newly selected block.
@@ -29,7 +64,8 @@ export function resolveAnchor(nodes, parent, selectedAnchor) {
     return root.anchor;
 }
 
-export function buildPayload({provider, question, anchor, nearby, nodes, parent}) {
+// sourceSummary: the summary of the whole page or PDF (source-summary.js), '' when there is none.
+export function buildPayload({provider, question, anchor, nearby, nodes, parent, sourceSummary = ''}) {
     const source = resolveAnchor(nodes, parent, anchor);
     return {
         provider,
@@ -37,10 +73,9 @@ export function buildPayload({provider, question, anchor, nearby, nodes, parent}
             question,
             anchor: source ? {kind: source.kind, text: source.text.slice(0, 4000)} : null,
             nearby: nearby.map(b => ({kind: b.kind, text: b.text.slice(0, 2000)})),
-            history: lineage(nodes, parent).slice(-4).map(n => ({
-                question: n.question.slice(0, 2000),
-                answer: n.answer.slice(0, 3500)
-            })),
+            source_summary: sourceSummary.slice(0, SUMMARY_LIMIT),
+            summary: summaryOf(nodes, parent).slice(0, SUMMARY_LIMIT),
+            history: lineage(nodes, parent).slice(-HISTORY).map(turnOf),
             // Reserved for V0 protocol compatibility; no learning memory is sent.
             memory: {}
         }

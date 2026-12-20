@@ -4,7 +4,7 @@ import {withChat} from './chat-blocks.js';
 import {buildBlocks} from './pdf-blocks.js';
 import {setupMenu} from './menu.js';
 import * as sources from './sources.js';
-import {forPrompt} from './source-summary.js';
+import {forPrompt,refresh as refreshSummary} from './source-summary.js';
 setupMenu();
 import {pageKey,pageIdentity,samePdf,samePage,readTree,requestAnswer,appendAnswer,matchingNodes,thread,prepareQuick,canonicalJSON,nextSummary} from './conversation.js';
 const session=chrome.storage.session;
@@ -78,9 +78,12 @@ async function quick(msg,sender){const id=sender.tab.id,t=await tabState(sender)
  if(msg.type!=='db-review')throw Error('Unknown action.');
  if(typeof msg.question!=='string'||!msg.question.trim()||msg.question.length>2000||!['mock','gemini'].includes(msg.provider))throw Error('Invalid question or provider.');
  const parent=msg.parent||null;if(parent&&!matches.some(n=>n.id===parent))throw Error('Branch changed. Resume the selection again.');
+ // The question goes out with the source context: capture and summarize the page first if not done yet
+ // (an unchanged page reuses its summary). If that fails, it goes without, and the popup says so.
+ let sourceNote='';try{if(!(await sources.get(identity))?.blocks?.length)await sources.save(identity,{title:s.title,complete:s.complete??!s.truncated,blocks:s.blocks});if(!(await refreshSummary(identity,msg.provider))?.text)sourceNote='Sent without source context (no page text).';}catch(e){sourceNote='Sent without source context: '+String(e.message||e);}
  const sourceSummary=forPrompt((await sources.get(identity))?.summary);
  const body=prepareQuick({provider:msg.provider,question:msg.question.trim(),anchor,nodes,parent,sourceSummary,includeMemory:msg.includeMemory===true});body.context.answer_style='brief';
- const reviewId=crypto.randomUUID();reviews.set(id,{reviewId,at:Date.now(),url,key,base:nodes,baseRevision:data.revision,body,anchor,parent});return {ok:true,reviewId,body};
+ const reviewId=crypto.randomUUID();reviews.set(id,{reviewId,at:Date.now(),url,key,base:nodes,baseRevision:data.revision,body,anchor,parent});return {ok:true,reviewId,body,sourceNote};
 }
 chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
  // Accept capture requests from our trusted side panel only.

@@ -178,3 +178,5 @@ cannot start a native host registered inside WSL: install on Windows
 to use veritas in a Windows browser.
 
 macOS is not supported yet.
+
+License: CC BY-NC 4.0. See LICENSE.

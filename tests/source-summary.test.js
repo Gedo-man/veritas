@@ -32,7 +32,7 @@ test('parts: one line per block, split only between blocks', () => {
 test('edit keeps the hash and the length limit', () => {
     assert.deepEqual(edit({hash: 'h', text: 'old'}, 'mine'), {hash: 'h', text: 'mine'});
     assert.deepEqual(edit(undefined, 'mine'), {hash: '', text: 'mine'});
-    assert.equal(edit(undefined, 'x'.repeat(5000)).text.length, 4000);
+    assert.equal(edit(undefined, 'x'.repeat(9000)).text.length, 8000);
 });
 
 test('refresh: one call per capture, reused while the text is the same', async () => {
@@ -77,11 +77,11 @@ test('My note: kept word for word through rewrites, and sent after the summary',
     assert.equal(withNote(s, ' ').note, undefined);             // empty note removes it
 });
 
-test('forPrompt fits summary and note in 4000 characters, note kept whole', () => {
+test('forPrompt fits summary and note in 8000 characters, note kept whole', () => {
     assert.equal(forPrompt(undefined), '');
     assert.equal(forPrompt({text: 'S'}), 'S');
-    const p = forPrompt({text: 'x'.repeat(4000), note: 'n'.repeat(1000)});
-    assert.equal(p.length, 4000);
+    const p = forPrompt({text: 'x'.repeat(8000), note: 'n'.repeat(1000)});
+    assert.equal(p.length, 8000);
     assert.ok(p.endsWith('My note on the summary:\n' + 'n'.repeat(1000)));
     assert.equal(withNote({}, 'n'.repeat(2000)).note.length, 1000);
 });

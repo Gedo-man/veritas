@@ -10,7 +10,9 @@ import {pageKey,pageIdentity,samePdf,samePage,readTree,requestAnswer,appendAnswe
 const session=chrome.storage.session;
 const reviews=new Map(), running=new Set(), readingChat=new Map();   // readingChat: tab id -> request of its full chat read
 chrome.storage.onChanged.addListener((changes,area)=>{if(area==='session'&&Object.keys(changes).some(k=>k.startsWith('qa:'))){chrome.tabs.query({}).then(tabs=>{for(const tab of tabs)if(tab.id)chrome.tabs.sendMessage(tab.id,{type:'db-refresh-anchors'},{frameId:0}).catch(()=>{});}).catch(()=>{});}});
-async function snapshot(id,incognito,guardOnly=false){if(incognito)throw Error('Incognito capture is disabled.');const route=routePage((await chrome.tabs.get(id)).url);if(route.kind!=='web')throw Error(route.why);const [r]=await chrome.scripting.executeScript({target:{tabId:id},func:capturePage,args:[guardOnly]});return withPdfText(r.result);}
+async function snapshot(id,incognito,guardOnly=false){if(incognito)throw Error('Incognito capture is disabled.');const route=routePage((await chrome.tabs.get(id)).url);if(route.kind!=='web')throw Error(route.why);const [r]=await chrome.scripting.executeScript({target:{tabId:id},func:capturePage,args:[guardOnly]});
+ // capturePage throws on pages and selections it must not read; Chrome then gives no result, so say it plainly.
+ if(!r?.result)throw Error(r?.error?.message||'This part of the page cannot be read (hidden or excluded text). Select text in the main content.');return withPdfText(r.result);}
 // Add the paragraphs of PDFs drawn inside the page after the page's own blocks.
 function withPdfText(s){if(!s?.pdfPages)return s;const {pdfPages,...rest}=s;const extra=buildBlocks(pdfPages,{total:600000,maxBlocks:5000});return {...rest,blocks:[...s.blocks,...extra].map((b,i)=>({...b,id:'b'+i}))};}
 // ChatGPT and Claude: replace the page's blocks by the chat's messages.
@@ -61,7 +63,7 @@ async function quick(msg,sender){const id=sender.tab.id,t=await tabState(sender)
    if(without.some(f=>!(f in empty)))throw Error('Invalid request.');for(const f of without)p.body.context[f]=empty[f];
    if(running.has(key))throw Error('Another question is running.');running.add(key);
    try{await snapshot(id,false,true);await tabState(sender);const before=await readTree(key);if((before.data.revision!==p.baseRevision||canonicalJSON(before.data.nodes)!==canonicalJSON(p.base)))throw Error('Conversation changed; review again.');
-   const result=await requestAnswer(p.body);const summary=await nextSummary(p.base,p.parent,p.body.provider);const next=await appendAnswer({...p,key,result,summary,stillCurrent:async()=>{try{await tabState(sender);return true;}catch{return false;}}});
+   const result=await requestAnswer(p.body);const summary=await nextSummary(p.base,p.parent,p.body.provider,p.body.context.source_summary||'');const next=await appendAnswer({...p,key,result,summary,stillCurrent:async()=>{try{await tabState(sender);return true;}catch{return false;}}});
    return {ok:true,parent:next.parent,thread:thread(next.nodes,next.parent),options:matchingNodes(next.nodes,p.anchor,identity).map(n=>({id:n.id,question:n.question,parent:n.parent}))};
    }finally{running.delete(key);}
  }

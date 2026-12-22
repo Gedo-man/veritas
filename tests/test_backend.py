@@ -74,7 +74,7 @@ class ValidationTests(unittest.TestCase):
         del p["context"]["source_summary"]
         self.assertRaises(ValueError, validate, p)
         p = payload()
-        p["context"]["source_summary"] = "x" * 4001
+        p["context"]["source_summary"] = "x" * 8001
         self.assertRaises(ValueError, validate, p)
 
     def test_valid(self):
@@ -214,7 +214,7 @@ def summarize_source(**change):
 
 def summarize(**change):
     return {"message": "summarize", "provider": "mock", "summary": "Earlier: Bayes.",
-            "turn": {"question": "What is a prior?", "answer": "A belief."}, **change}
+            "turn": {"question": "What is a prior?", "answer": "A belief."}, "source": "", **change}
 
 
 class NativeMessagingTests(unittest.TestCase):
@@ -238,7 +238,7 @@ class NativeMessagingTests(unittest.TestCase):
         self.assertIn("error", native_request(summarize_source(text="x" * 60001)))
         self.assertIn("error", native_request(summarize_source(text="  ")))
         self.assertIn("error", native_request(summarize_source(title="x" * 301)))
-        self.assertIn("error", native_request(summarize_source(previous="x" * 4001)))
+        self.assertIn("error", native_request(summarize_source(previous="x" * 8001)))
         self.assertIn("error", native_request(summarize_source(extra=1)))
 
     def test_ping(self):
@@ -291,3 +291,25 @@ class NativeMessagingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WebSearchTests(unittest.TestCase):
+    def test_flag_is_optional_and_boolean(self):
+        validate({**payload(), "web_search": True})
+        with self.assertRaises(ValueError):
+            validate({**payload(), "web_search": "yes"})
+
+    def test_search_adds_the_tool_and_lists_sources(self):
+        reply = {"candidates": [{"content": {"parts": [{"text": "Answer."}]},
+                 "groundingMetadata": {"groundingChunks": [{"web": {"uri": "https://a.example/x", "title": "A"}},
+                                                           {"web": {"uri": "https://a.example/x", "title": "A"}}]}}]}
+        with patch("backend.providers.post", return_value=reply) as post, patch.dict("os.environ", {"GEMINI_API_KEY": "test"}):
+            result = GeminiAdapter().generate(payload()["context"], True)
+        body = post.call_args[0][2]
+        self.assertEqual(body["tools"], [{"google_search": {}}])
+        self.assertNotIn("responseMimeType", body["generationConfig"])
+        self.assertEqual(result["answer"], "Answer.\n\nSources:\n- A: https://a.example/x")
+        with patch("backend.providers.post", return_value={"candidates": [{"content": {"parts": [{"text": '{"answer": "B"}'}]}}]}) as post, \
+                patch.dict("os.environ", {"GEMINI_API_KEY": "test"}):
+            GeminiAdapter().generate(payload()["context"])
+        self.assertNotIn("tools", post.call_args[0][2])

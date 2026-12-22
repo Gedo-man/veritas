@@ -167,7 +167,7 @@ async function load() {
     if (freshCapture) {
         lastCapture = result.request;
         if (anchor) picked = anchor;
-        if (saved) makeSummary(identity);   // runs on its own; asking does not wait for it
+        if (saved) makeSummary(identity);   // rebuilt only when the page text changed; asking does not wait for it
     }
     populateAnchors(freshDraft ? anchor.id : selected);
     renderWebsite();
@@ -422,7 +422,7 @@ async function submit() {
         if (generation !== request.generation) throw Error('Page changed; review again.');
         const result = await requestAnswer(request.body);
         if (generation !== request.generation) throw Error('Page changed; result discarded.');
-        const summary = await nextSummary(request.base, request.parent, request.body.provider);
+        const summary = await nextSummary(request.base, request.parent, request.body.provider, request.body.context.source_summary || '');
         const next = await appendAnswer({...request, result, summary, stillCurrent: async () => generation === request.generation});
         if (generation !== request.generation) return;
         nodes = next.nodes;
@@ -850,13 +850,20 @@ $('anchorContinue').onclick = () => {
 $('cancel').onclick = invalidate;
 $('consent').addEventListener('cancel', event => { event.preventDefault(); invalidate(); });
 $('send').onclick = submit;
+// Model: Gemini, Gemini with web search (Google Search for each answer), or Mock. The search part is
+// one setting for the panel and the popup (local storage), read when an answer is requested.
+let webSearch = false;
+const showModel = () => { $('modelChoice').textContent = provider === 'mock' ? 'Mock' : webSearch ? 'Gemini 🔍' : 'Gemini'; };
 $('modelChoice').onclick = () => {
     if (busy) return;
-    provider = provider === 'gemini' ? 'mock' : 'gemini';
-    $('modelChoice').textContent = provider === 'gemini' ? 'Gemini' : 'Mock';
+    [provider, webSearch] = provider === 'mock' ? ['gemini', false] : webSearch ? ['mock', false] : ['gemini', true];
+    showModel();
+    local.set({webSearch}).catch(report);
     invalidate();
     checkProvider().catch(report);
 };
+local.get('webSearch').then(r => { webSearch = Boolean(r.webSearch) && provider === 'gemini'; showModel(); });
+chrome.storage.local.onChanged.addListener(changes => { if (changes.webSearch && provider === 'gemini') { webSearch = Boolean(changes.webSearch.newValue); showModel(); } });
 local.remove('reader').catch(report);   // setting of the removed second reader
 $('unsaved').onchange = async () => {
     try {
@@ -865,6 +872,8 @@ $('unsaved').onchange = async () => {
     } catch (error) { report(error); reload(); }
 };
 chrome.storage.onChanged.addListener((changes, area) => {
+    // A source saved elsewhere (the popup's first question captures and summarizes the page): show it.
+    if (snapshot?.identity && !busy && !summarizing && Object.keys(changes).some(k => k.startsWith('source:'))) { reload(); return; }
     if (area !== 'session') return;
     if (changes.menuRequest?.newValue) runMenuRequest().catch(report);
     if (changes.dbUnsavedSession || changes['capture:' + tab?.id] || (pageKey && changes[pageKey] && !busy)) reload();

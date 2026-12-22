@@ -54,7 +54,7 @@ test('nextSummary calls the summary model only when a turn leaves the window', a
     assert.equal(sent.length, 0);
     const long = chain(5, 'old');
     assert.equal(await nextSummary(long.nodes, long.parent, 'gemini'), 'new state');
-    assert.deepEqual(sent[0], {message: 'summarize', provider: 'gemini', summary: 'old', turn: {question: 'q2', answer: 'a2'}});
+    assert.deepEqual(sent[0], {message: 'summarize', provider: 'gemini', summary: 'old', turn: {question: 'q2', answer: 'a2'}, source: ''});
 });
 
 test('a failed summary call keeps the turn as text and still saves', async () => {

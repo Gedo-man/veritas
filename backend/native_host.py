@@ -97,7 +97,7 @@ def main():
 
         if message.get("message") == "summarize":
             data = validate_summary(message)
-            summary = ADAPTERS[data["provider"]].summarize(data["summary"], data["turn"])
+            summary = ADAPTERS[data["provider"]].summarize(data["summary"], data["turn"], data["source"])
             send({"summary": summary})
             return
 
@@ -110,7 +110,7 @@ def main():
         data = validate(message)
 
         result = ADAPTERS[data["provider"]].generate(
-            data["context"]
+            data["context"], data.get("web_search", False)
         )
 
         send(normalize(result))

@@ -41,7 +41,7 @@ export function capturePage(guardOnly = false) {
     if (!ok(el) || [...el.querySelectorAll(denied)].some(x=>r.intersectsNode(x))) throw new Error('Selection intersects an excluded region.');
     const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT); let n;
     while((n=walker.nextNode())) if(r.intersectsNode(n)&&!ok(n.parentElement)) throw new Error('Selection intersects hidden or excluded text.');
-    selected=sel.toString().trim();
+    selected=sel.toString().trim().replace(/^[.,;:!?)\]]+\s*/, '');   // a stray leading period or comma is not part of the passage
     if(secret.test(selected)) throw new Error('Selection resembles a secret.');
     selected=selected.slice(0,4000); selectedElement=el.closest(tags)||el;
   }

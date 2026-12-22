@@ -122,9 +122,11 @@ export async function readTree(key) {
  * No HTTP server, port or manually generated token is required.
  */
 export async function requestAnswer(body) {
+    // Web search (the panel's and popup's globe toggle): Google Search for this answer, Gemini only.
+    const {webSearch} = await local.get('webSearch');
     const result = await chrome.runtime.sendNativeMessage(
         NATIVE_HOST,
-        body
+        webSearch && body.provider === 'gemini' ? {...body, web_search: true} : body
     );
 
     if (!result) {
@@ -148,11 +150,11 @@ export async function requestAnswer(body) {
  * Only when a turn leaves the raw window is the cheap summary model called.
  * If that call fails the answer is still saved: the turn is kept as plain text.
  */
-export async function nextSummary(nodes, parent, provider) {
+export async function nextSummary(nodes, parent, provider, source = '') {
     const previous = summaryOf(nodes, parent), turn = droppedTurn(nodes, parent);
     if (!turn) return previous;
     try {
-        const r = await chrome.runtime.sendNativeMessage(NATIVE_HOST, {message: 'summarize', provider, summary: previous, turn});
+        const r = await chrome.runtime.sendNativeMessage(NATIVE_HOST, {message: 'summarize', provider, summary: previous, turn, source: source.slice(0, 8000)});
         if (typeof r?.summary === 'string' && r.summary.trim()) return r.summary.slice(0, SUMMARY_LIMIT);
     } catch {}
     return fallbackSummary(previous, turn);

@@ -105,10 +105,10 @@ textarea{font:inherit;flex:1;width:100%;min-height:38px;max-height:160px;resize:
     branch.setAttribute('aria-label', 'Conversation branch');
     const provider = document.createElement('select');
     provider.setAttribute('aria-label', 'Provider');
-    for (const value of ['gemini', 'mock']) {
+    for (const value of ['gemini', 'gemini-search', 'mock']) {
         const o = document.createElement('option');
         o.value = value;
-        o.textContent = value === 'mock' ? 'Mock' : 'Gemini';
+        o.textContent = {gemini: 'Gemini', 'gemini-search': 'Gemini 🔍', mock: 'Mock'}[value];
         provider.append(o);
     }
     // Advanced: a sheet over the popup (background blurred) showing what will be sent.
@@ -142,6 +142,11 @@ textarea{font:inherit;flex:1;width:100%;min-height:38px;max-height:160px;resize:
     face.append(svg('path', {d: 'M3 11h18M6 11l2-6h8l2 6'}), svg('circle', {cx: 7.5, cy: 16, r: 2.5}), svg('circle', {cx: 16.5, cy: 16, r: 2.5}), svg('path', {d: 'M10 16h4'}));
     clock.append(face);
     head.insertBefore(clock, headSpacer);
+    // Gemini with web search: the same shared setting as the side panel's model button.
+    const showWeb = on => { if (provider.value !== 'mock') provider.value = on ? 'gemini-search' : 'gemini'; };
+    chrome.storage?.local.get('webSearch').then(r => showWeb(r.webSearch), () => {});
+    chrome.storage?.local.onChanged?.addListener(c => { if (c.webSearch) showWeb(c.webSearch.newValue); });
+    provider.addEventListener('change', () => chrome.storage.local.set({webSearch: provider.value === 'gemini-search'}).catch(() => {}));
     const showUnsaved = on => clock.setAttribute('aria-pressed', String(on));
     clock.addEventListener('click', async () => { if (busy) return; try {
         showUnsaved((await rpc('db-unsaved', { set: clock.getAttribute('aria-pressed') !== 'true' })).unsaved);
@@ -157,7 +162,7 @@ textarea{font:inherit;flex:1;width:100%;min-height:38px;max-height:160px;resize:
     // Put the saved selection back and check it still reads the same. Both sides are the selection's text
     // (as shown on the page): the raw text of a range differs where pages hide marks or collapse spaces.
     function restore() { if (!range || !range.startContainer.isConnected || !range.endContainer.isConnected)
-        throw Error('Selection changed. Select text again.'); const s = getSelection(); s.removeAllRanges(); s.addRange(range); if (s.toString().trim() !== expectedText)
+        throw Error('Selection changed. Select text again.'); const s = getSelection(); s.removeAllRanges(); s.addRange(range); if (s.toString().trim().replace(/^[.,;:!?)\]]+\s*/, '') !== expectedText)
         throw Error('Selection changed. Select text again.'); }
     const NOTE_HEADING = '\n\nMy note on the summary:\n';   // as in source-summary.js
     let without = [];                                         // context left out by the user, sent with db-confirm
@@ -274,7 +279,7 @@ textarea{font:inherit;flex:1;width:100%;min-height:38px;max-height:160px;resize:
     } const e = epoch; setBusy(true); let ready = false; try {
         restore();
         hint.textContent = 'Reading page…';                    // the first question waits for the source summary
-        const r = await rpc('db-review', { question: input.value, provider: provider.value, parent, expectedText });
+        const r = await rpc('db-review', { question: input.value, provider: provider.value === 'mock' ? 'mock' : 'gemini', parent, expectedText });
         if (e !== epoch)
             return;
         reviewId = r.reviewId;
@@ -384,7 +389,7 @@ textarea{font:inherit;flex:1;width:100%;min-height:38px;max-height:160px;resize:
             return;
         }
         range = r.cloneRange();
-        expectedText = s.toString().trim();
+        expectedText = s.toString().trim().replace(/^[.,;:!?)\]]+\s*/, '');   // same trim as capture.js
         anchorRect = rect;
         bar.hidden = false;
         position(bar);

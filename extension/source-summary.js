@@ -11,11 +11,11 @@ import * as sources from './sources.js';
 
 const NATIVE_HOST = 'com.veritas.backend';
 export const PART_LIMIT = 60000;      // characters per request (backend: SOURCE_PART_LIMIT)
-export const SUMMARY_TEXT_LIMIT = 4000;
+export const SUMMARY_TEXT_LIMIT = 8000;
 export const NOTE_LIMIT = 1000;
 const NOTE_HEADING = '\n\nMy note on the summary:\n';
 
-/** What goes in the prompt: the summary, then the user's note word for word (both fit in 4000 characters). */
+/** What goes in the prompt: the summary, then the user's note word for word (both fit in SUMMARY_TEXT_LIMIT characters). */
 export function forPrompt(summary) {
     const note = (summary?.note || '').trim();
     if (!note) return (summary?.text || '').slice(0, SUMMARY_TEXT_LIMIT);

@@ -26,10 +26,10 @@ def turn(t):
 
 def validate_summary(data):
     """A request to fold one turn that left the raw window into the running summary."""
-    exact(data,('message','provider','summary','turn'))
+    exact(data,('message','provider','summary','turn','source'))
     if data['provider'] not in ADAPTERS:
         raise ValueError('Unknown provider.')
-    bounded(data['summary'],4000); turn(data['turn'])
+    bounded(data['summary'],4000); turn(data['turn']); bounded(data['source'],8000)
     return data
 
 
@@ -41,14 +41,17 @@ def validate_source_summary(data):
     exact(data,('message','provider','title','text','previous'))
     if data['provider'] not in ADAPTERS:
         raise ValueError('Unknown provider.')
-    bounded(data['title'],300); bounded(data['previous'],4000)
+    bounded(data['title'],300); bounded(data['previous'],8000)
     if not bounded(data['text'],SOURCE_PART_LIMIT).strip():
         raise ValueError('Source text required.')
     return data
 
 
 def validate(data):
-    exact(data,('provider','context'))
+    if 'web_search' in data:   # optional: Google Search for this answer (Gemini only)
+        exact(data,('provider','context','web_search'))
+        if not isinstance(data['web_search'],bool): raise ValueError('Invalid web search flag.')
+    else: exact(data,('provider','context'))
     if not isinstance(data['provider'],str) or data['provider'] not in ADAPTERS:
         raise ValueError('Unknown provider.')
     c=data['context']
@@ -65,7 +68,7 @@ def validate(data):
     for name,limit in [('nearby',2),('history',4)]:
         if not isinstance(c[name],list) or len(c[name])>limit: raise ValueError('Context exceeds limit.')
     for b in c['nearby']: block(b,2000)
-    bounded(c['source_summary'],4000); bounded(c['summary'],4000)
+    bounded(c['source_summary'],8000); bounded(c['summary'],4000)
     for t in c['history']:
         turn(t)
     if c['memory'] != {}:

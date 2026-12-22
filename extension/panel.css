@@ -43,13 +43,13 @@ header #page { display: block; margin: 0 0 0 8px; }
 .website-button img { width: 16px; height: 16px; object-fit: contain; }
 .home-button { display: inline-flex; align-items: center; justify-content: center; background: transparent; border: none; border-radius: 6px; color: var(--fg); opacity: .65; padding: 4px; margin: 0; }
 .home-button:hover { background: #8882; opacity: 1; }
-#sessionToggle { position: relative; display: inline-flex; align-items: center; justify-content: center; padding: 5px; margin: 0; border-radius: 6px; color: var(--fg); opacity: .3; cursor: pointer; background: transparent; }
-#sessionToggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-#sessionToggle:hover { background: #8882; }
+#sessionToggle{ position: relative; display: inline-flex; align-items: center; justify-content: center; padding: 5px; margin: 0; border-radius: 6px; color: var(--fg); opacity: .3; cursor: pointer; background: transparent; }
+#sessionToggle input{ position: absolute; opacity: 0; width: 1px; height: 1px; }
+#sessionToggle:hover{ background: #8882; }
 /* Temporary conversation: very light when off, bright when on. */
-#sessionToggle:has(input:checked) { opacity: 1; color: var(--accent-fg); background: var(--accent); }
-#sessionToggle:focus-within { outline: 2px solid currentColor; }
-#sessionToggle:has(input:disabled) { opacity: .15; cursor: default; }
+#sessionToggle:has(input:checked){ opacity: 1; color: var(--accent-fg); background: var(--accent); }
+#sessionToggle:focus-within{ outline: 2px solid currentColor; }
+#sessionToggle:has(input:disabled){ opacity: .15; cursor: default; }
 
 /* Conversation library and messages */
 #conversationList { display: flex; flex-direction: column; gap: 2px; margin: 10px 0; max-height: 55vh; overflow-y: auto; }

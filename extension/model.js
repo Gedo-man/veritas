@@ -73,7 +73,7 @@ export function buildPayload({provider, question, anchor, nearby, nodes, parent,
             question,
             anchor: source ? {kind: source.kind, text: source.text.slice(0, 4000)} : null,
             nearby: nearby.map(b => ({kind: b.kind, text: b.text.slice(0, 2000)})),
-            source_summary: sourceSummary.slice(0, SUMMARY_LIMIT),
+            source_summary: sourceSummary.slice(0, 8000),   // source-summary.js SUMMARY_TEXT_LIMIT
             summary: summaryOf(nodes, parent).slice(0, SUMMARY_LIMIT),
             history: lineage(nodes, parent).slice(-HISTORY).map(turnOf),
             // Reserved for V0 protocol compatibility; no learning memory is sent.

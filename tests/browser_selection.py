@@ -50,7 +50,7 @@ for scheme in ['light','dark']:
     select('#target');ask=page.get_by_role('button',name='Ask',exact=True);ask.wait_for(state='visible')
     assert page.locator('.toolbar button:visible').count()==1
     ask.click();box.wait_for()
-    assert [o.strip() for o in pop.locator('.head select').locator('option').all_inner_texts()]==['Gemini','Mock']   # the model, next to the title
+    assert [o.strip() for o in pop.locator('.head select').locator('option').all_inner_texts()]==['Gemini','Gemini 🔍','Mock']   # the model, next to the title
     assert pop.locator('select:visible').count()==1 and pop.locator('.head .title svg').count()==1               # and the veritas icon
     assert pop.locator('.composer').get_by_role('button',name='Open side panel').is_visible()                    # side panel next to Send
     box.press('Enter');pop.get_by_text('Type a question first.').wait_for()

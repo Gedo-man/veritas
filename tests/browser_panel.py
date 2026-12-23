@@ -42,7 +42,9 @@ MOCK = r'''
   const source = JSON.parse(sessionStorage.getItem('source') || 'null') || {link: 'https://example.org/resnet', title: 'ResNet', complete: true,
     blocks: [{id: 'b1', text: anchor.text, kind: 'p', order: 0}],
     summary: {hash: 'old', text: 'ResNets add skip connections.\n- Depth trains well.'}};
+  const ev = () => ({addListener() {}});
   const store = area => ({
+    onChanged: ev(),
     get: async k => { if (k === null) return {}; const keys = Array.isArray(k) ? k : [k]; const o = {};
       for (const key of keys) {
         if (area === 'local' && String(key).startsWith('qa:') && !key.includes('unsaved')) o[key] = tree;
@@ -54,7 +56,6 @@ MOCK = r'''
     } },
     remove: async () => {}
   });
-  const ev = () => ({addListener() {}});
   window.chrome = {
     storage: {session: store('session'), local: store('local'), onChanged: ev()},
     tabs: {query: async () => [{id: 1, url: 'https://example.org/resnet', title: 'ResNet'}], onActivated: ev(), onUpdated: ev()},

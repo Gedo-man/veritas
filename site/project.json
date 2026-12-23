@@ -1,0 +1,36 @@
+{
+  "slug": "veritas",
+  "name": "Veritas",
+  "title": "A reading assistant that branches",
+  "summary": "A browser extension for Chrome and Edge. Select text on a web page or PDF, ask Gemini about it, and follow up in as many directions as you like.",
+  "result": "It works on Windows and Linux and has more than 150 automated tests.",
+  "links": {
+    "code": "https://github.com/Gedo-man/veritas",
+    "site": "https://gedo-man.github.io/veritas/"
+  },
+  "skills": [
+    "JavaScript",
+    "Python",
+    "Browser extensions",
+    "Gemini API"
+  ],
+  "date": "2026",
+  "sections": [
+    {
+      "title": "How it works",
+      "body": "Each question stays attached to the text it came from. Every follow-up can start its own branch, and a map shows how the conversation split."
+    },
+    {
+      "title": "Tested",
+      "body": "Automated tests cover the extension and the backend. It was installed and used on Windows 11 with Chrome and Edge, and on Ubuntu with Chrome."
+    },
+    {
+      "title": "Not solved yet",
+      "body": "It does not support macOS. How good the answers are, and whether branching helps people read, has not been measured."
+    }
+  ],
+  "cover": {
+    "src": "images/preview.png",
+    "alt": "The conversation map, with follow-up questions drawn as coloured branches"
+  }
+}

@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Veritas</title>
+  <meta name="description" content="A browser extension for asking questions about a web page or PDF, where every follow-up can branch.">
+  <meta name="author" content="Akhil Mavallapalli">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Veritas">
+  <meta property="og:description" content="A browser extension for asking questions about a web page or PDF, where every follow-up can branch.">
+  <meta property="og:url" content="https://gedo-man.github.io/veritas/">
+  <meta property="og:image" content="https://gedo-man.github.io/veritas/images/preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <!-- always light, unless the visitor has pressed the Dark button -->
+  <script>document.documentElement.dataset.theme = (() => { try { return localStorage.getItem("theme"); } catch {} })() || "light";</script>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the content</a>
+  <header class="top"><nav aria-label="Pages">
+    <a class="brand" href="index.html">Veritas</a>
+    <a href="index.html" aria-current="page">Overview</a>
+    <a href="https://github.com/Gedo-man/veritas">Code</a>
+    <button class="theme" type="button">Dark</button>
+  </nav></header>
+  <div class="page">
+    <aside class="toc" aria-label="On this page"><ol>
+      <li><a href="#tldr">TL;DR</a></li>
+      <li><a href="#question">Question</a></li>
+      <li><a href="#method">How it works</a></li>
+      <li><a href="#results">What was tested</a></li>
+      <li><a href="#limits">Limits</a></li>
+      <li><a href="#reproduce">Install it</a></li>
+      <li><a href="#cite">Cite</a></li>
+    </ol></aside>
+    <main id="main">
+      <div class="title">
+        <h1>Veritas</h1>
+        <p class="lead">Ask questions about the page you are reading. Every follow-up can start its own branch.</p>
+        <p class="byline">Akhil Mavallapalli, 2026</p>
+        <p class="links"><a class="button main" href="https://github.com/Gedo-man/veritas">Code</a><a class="button" href="#method">How it works</a><a class="button" href="#reproduce">Install it</a></p>
+      </div>
+      <section>
+        <div class="tldr">
+          <h2 id="tldr">TL;DR</h2>
+        </div>
+      </section>
+      <section>
+        <h2 id="question">Question</h2>
+        <p>Reading something difficult raises more than one question at a time. In a normal chat, every question goes into one long line, away from the text it was about. Can the questions stay next to the text, and split when the reader's thoughts split?</p>
+      </section>
+      <section>
+        <h2 id="method">How it works</h2>
+        <h3>Ask about a piece of text</h3>
+        <p>Select text on a web page or in a PDF and press Ask. The question is attached to that text, which is called its anchor.</p>
+        <h3>Branch</h3>
+        <p>Asking from an earlier question starts a new branch there. The side panel draws all the conversations on the page as a map, with one row per question.</p>
+        <figure style="max-width:24rem;margin-inline:auto"><img src="images/map.png" width="800" height="1520" alt="Three conversations with 13 questions, drawn as rows joined by coloured lines"><figcaption><b>Figure 1.</b> The conversation map, filled with sample questions. Each colour is a branch.</figcaption></figure>
+        <h3>See what is sent</h3>
+        <p>The Advanced view shows the text, summary and earlier answers that go with a question. Each part can be left out.</p>
+        <figure style="max-width:24rem;margin-inline:auto"><img src="images/before-sending.png" width="800" height="1520" alt="A window titled What will be sent, with the anchor, a source summary and the previous question" loading="lazy"><figcaption><b>Figure 2.</b> The Advanced view, with sample content.</figcaption></figure>
+        <h3>Keep long conversations short</h3>
+        <p>The last four questions are sent word for word. A cheaper model folds older ones into a short summary. Each answer keeps its own summary, so a new branch continues from the right place.</p>
+        <h3>Two parts</h3>
+        <div class="table"><table>
+          <caption><b>Table 1.</b> The parts of the program.</caption>
+          <thead><tr><th>Part</th><th>What it does</th><th>Code</th></tr></thead>
+          <tbody>
+            <tr><td>Extension</td><td>Reads the page, shows the panel and the map, and stores conversations in the browser</td><td><a href="https://github.com/Gedo-man/veritas/tree/main/extension">extension/</a></td></tr>
+            <tr><td>Backend</td><td>A small Python program on the same computer. It checks each request, holds the API key and calls Gemini</td><td><a href="https://github.com/Gedo-man/veritas/tree/main/backend">backend/</a></td></tr>
+          </tbody>
+        </table></div>
+        <p>The two talk through the browser's native messaging, so no server has to run. The API key stays out of the extension.</p>
+      </section>
+      <section>
+        <h2 id="results">What was tested</h2>
+        <p>There are 108 tests for the extension and 53 for the backend and installer. In the last run on Linux, all passed except seven that were skipped.</p>
+        <div class="table"><table>
+          <caption><b>Table 2.</b> Where an earlier version (0.1.0) was tried.</caption>
+          <thead><tr><th>System</th><th>Browser</th><th>What was tested</th></tr></thead>
+          <tbody>
+            <tr><td>Windows 11</td><td>Chrome, Edge</td><td>Automated tests, installation, answers</td></tr>
+            <tr><td>Ubuntu</td><td>Chrome</td><td>Automated tests, installation, answers</td></tr>
+            <tr><td>Ubuntu on Windows (WSL 2)</td><td>None</td><td>Automated tests, installation, backend messages</td></tr>
+          </tbody>
+        </table></div>
+        <p class="source">Code: <a href="https://github.com/Gedo-man/veritas/tree/main/tests">tests/</a></p>
+      </section>
+      <section>
+        <h2 id="limits">Limits</h2>
+        <ul>
+          <li>The quality of the answers has not been measured, and there has been no user study.</li>
+          <li>Questions to Gemini send the selected text and the chosen context to Google.</li>
+          <li>macOS is not supported. Snap and Flatpak browsers need extra setup.</li>
+        </ul>
+      </section>
+      <section>
+        <h2 id="reproduce">Install it</h2>
+        <p>You need Python 3.10 or newer and Chrome, Chromium or Edge.</p>
+        <pre><code>git clone https://github.com/Gedo-man/veritas.git
+cd veritas
+python3 setup.py</code></pre>
+        <p>On Windows, use <code>py setup.py</code>. The program then shows how to load the extension. A Gemini API key is optional: the Mock model works without one.</p>
+        <p>To run the tests:</p>
+        <pre><code>npm test
+python3 -m unittest discover -s tests -p 'test_*.py'</code></pre>
+      </section>
+      <section>
+        <h2 id="cite">Cite</h2>
+        <pre><code>@software{veritas,
+  title  = {Veritas},
+  author = {Akhil Mavallapalli},
+  year   = {2026},
+  url    = {https://github.com/Gedo-man/veritas}
+}</code></pre>
+      </section>
+    </main>
+  </div>
+  <footer><p>Code: <a href="https://github.com/Gedo-man/veritas/blob/main/LICENSE">CC BY-NC 4.0</a>. It includes pdf.js (Apache 2.0) and KaTeX (MIT).</p></footer>
+</body>
+</html>

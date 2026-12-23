@@ -1,7 +1,5 @@
 # veritas
 
-**Live website:** https://gedo-man.github.io/veritas/
-
 A browser-based learning assistant that lets users ask questions
 about webpage content and explore branching conversations without
 leaving their reading environment.

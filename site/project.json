@@ -2,31 +2,31 @@
   "slug": "veritas",
   "name": "Veritas",
   "title": "A reading assistant that branches",
-  "summary": "A browser extension for Chrome and Edge. Select text on a web page or PDF, ask Gemini about it, and follow up in as many directions as you like.",
-  "result": "It works on Windows and Linux and has more than 150 automated tests.",
+  "summary": "Reading something difficult raises more than one question at a time, but a normal chat puts them all in one long line. Veritas is an extension for Chrome and Edge that keeps each question beside the text it came from. Select text on a web page or PDF, ask, and Gemini answers next to the page.",
+  "result": "161 automated tests: 154 pass on Linux, 7 are skipped. Answer quality is not measured.",
   "links": {
     "code": "https://github.com/Gedo-man/veritas",
     "site": "https://gedo-man.github.io/veritas/"
   },
   "skills": [
     "JavaScript",
-    "Python",
     "Browser extensions",
+    "Python",
     "Gemini API"
   ],
   "date": "2026",
   "sections": [
     {
       "title": "How it works",
-      "body": "Each question stays attached to the text it came from. Every follow-up can start its own branch, and a map shows how the conversation split."
+      "body": "Every follow-up can start its own branch, and a map in the side panel shows how the conversation split. Before sending, you can see the text, summary and earlier answers that go with a question, and leave parts out. The last four questions are sent word for word, and older ones are folded into a short summary. A small Python program on the same computer holds the API key and calls Gemini."
     },
     {
       "title": "Tested",
-      "body": "Automated tests cover the extension and the backend. It was installed and used on Windows 11 with Chrome and Edge, and on Ubuntu with Chrome."
+      "body": "108 tests cover the extension and 53 cover the Python program and the installer. An earlier version (0.1.0) was installed and used on Windows 11 with Chrome and Edge, and on Ubuntu with Chrome."
     },
     {
       "title": "Not solved yet",
-      "body": "It does not support macOS. How good the answers are, and whether branching helps people read, has not been measured."
+      "body": "Nobody has measured how good the answers are, or whether branching helps people read. The selected text and chosen context go to Google. macOS is not supported."
     }
   ],
   "cover": {

@@ -2,7 +2,7 @@
   "slug": "veritas",
   "name": "Veritas",
   "title": "A reading assistant that branches",
-  "summary": "Reading something difficult raises more than one question at a time, but a normal chat puts them all in one long line. Veritas is an extension for Chrome and Edge that keeps each question beside the text it came from. Select text on a web page or PDF, ask, and Gemini answers next to the page.",
+  "summary": "Reading something difficult raises more than one question at a time, but a normal chat puts them all in one long line. Veritas is an extension for Chrome and Edge that keeps each question beside the text it came from. Select text on a web page or PDF, ask, and Gemini answers next to the page. It was designed with human intent and UI/UX in mind, using conversations with AI users and internet users.",
   "result": "161 automated tests: 154 pass on Linux, 7 are skipped. Answer quality is not measured.",
   "links": {
     "code": "https://github.com/Gedo-man/veritas",
